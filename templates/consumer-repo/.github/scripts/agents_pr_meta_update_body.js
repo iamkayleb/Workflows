@@ -548,7 +548,20 @@ try {
 }
 
 // API contract: marker string embedded in existing PR comments
-const COMPLETION_COMMENT_MARKER = '<!-- codex-completion-checkpoint -->';
+// post_completion_comment.js writes `agent-`; this file read `codex-`. A rename
+// landed on the writer and keepalive_loop.js and not here, so the reader matched
+// nothing: completion never reached the counter, and the unauthorized-author
+// warning never fired either. Both spellings are accepted, because comments
+// already on open pull requests carry whichever was current when written.
+const COMPLETION_COMMENT_MARKER = '<!-- agent-completion-checkpoint -->';
+const COMPLETION_COMMENT_MARKER_LEGACY = '<!-- codex-completion-checkpoint -->';
+
+/** True when a comment body carries either spelling of the checkpoint marker. */
+function hasCompletionMarker(body) {
+  const text = String(body || '');
+  return text.includes(COMPLETION_COMMENT_MARKER)
+    || text.includes(COMPLETION_COMMENT_MARKER_LEGACY);
+}
 const COMPLETION_WARNING_MARKER = '<!-- completion-author-warning -->';
 
 function normaliseLogin(value) {
@@ -578,13 +591,29 @@ function parseConnectorCheckboxStatesFromComments(comments, core) {
     ? comments.filter((comment) => allowed.has(normaliseLogin(comment?.user?.login)))
     : [];
 
-  if (connectorComments.length === 0) {
-    return states;
-  }
-
   for (const comment of connectorComments) {
     const commentStates = parseCheckboxStates(comment.body);
     for (const [key] of commentStates) {
+      states.set(key, true);
+    }
+  }
+
+  // The allow-list names specific apps, so it cannot know the GitHub App a given
+  // installation posts as -- bukay's is `workflows-phase-2[bot]`, which appears
+  // in no registry here. Its checkpoints were filtered out silently and the
+  // counter read 0/N on finished work.
+  //
+  // A comment carrying the completion marker AND written by a Bot account is
+  // accepted whatever its login. That is narrower than it looks: the marker is
+  // written by this repository's own script, and any bot able to post it already
+  // has write access to the pull request. A non-bot author is still excluded, and
+  // findUnauthorizedCompletionAuthors still reports every author outside the
+  // allow-list, so nothing becomes invisible.
+  for (const comment of Array.isArray(comments) ? comments : []) {
+    if (!hasCompletionMarker(comment?.body)) continue;
+    if (String(comment?.user?.type || '') !== 'Bot') continue;
+    if (allowed.has(normaliseLogin(comment?.user?.login))) continue;
+    for (const [key] of parseCheckboxStates(comment.body)) {
       states.set(key, true);
     }
   }
@@ -600,8 +629,7 @@ function findUnauthorizedCompletionAuthors(comments) {
   const allowed = new Set(CONNECTOR_BOT_LOGINS.map(normaliseLogin));
   const found = new Map();
   for (const comment of Array.isArray(comments) ? comments : []) {
-    const body = String(comment?.body || '');
-    if (!body.includes(COMPLETION_COMMENT_MARKER)) {
+    if (!hasCompletionMarker(comment?.body)) {
       continue;
     }
     const rawLogin = String(comment?.user?.login || '').trim();
