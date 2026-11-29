@@ -4222,9 +4222,22 @@ async function updateKeepaliveLoopSummary({ github: rawGithub, context, core, in
     // Negative deltas should not be treated as activity for zero-activity detection.
     const zeroActivityTaskDelta = totalsStable ? Math.max(0, tasksCompletedThisRound) : 0;
     const actionRunsAgent = AGENT_EXECUTION_ACTIONS.has(action);
+    // `currentIteration` advances only when runResult === 'success'. Gating
+    // zero-activity detection on it meant a loop whose runs were skipped or
+    // failed could never reach the stop that exists for exactly that case:
+    // the counter stayed at 0, the candidate was never true, and the guard
+    // never fired. bukay's rounds reported `run (agent-run-skipped)` at
+    // iteration 0/12 indefinitely.
+    //
+    // The attempt history records every agent run whatever its outcome, so
+    // it is the honest answer to "has an agent run on this PR before".
+    const priorAgentRuns = (Array.isArray(previousState?.attempts)
+      ? previousState.attempts
+      : []).filter((entry) => AGENT_EXECUTION_ACTIONS.has(String(entry?.action || ''))).length;
+    const hasRunAgentBefore = currentIteration > 0 || priorAgentRuns > 0;
     const zeroActivityCandidate =
       actionRunsAgent &&
-      currentIteration > 0 &&
+      hasRunAgentBefore &&
       agentFilesChanged === 0 &&
       zeroActivityTaskDelta === 0 &&
       !checklistChanged;
