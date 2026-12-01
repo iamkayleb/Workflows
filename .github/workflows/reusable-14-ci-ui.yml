@@ -419,7 +419,10 @@ jobs:
               L.push("| Criterion | Outcome | Proven by |");
               L.push("|---|---|---|");
               for (const c of d.criteria) {
-                L.push(`| ${c.id} | ${c.status === "passed" ? "met" : "NOT MET"} | \`${c.spec}\` |`);
+                const outcome = c.status === "passed" ? "met"
+                  : c.status === "skipped" ? "NOT MET (skipped — no browser exercised it)"
+                  : "NOT MET";
+                L.push(`| ${c.id} | ${outcome} | \`${c.spec}\` |`);
               }
             } else {
               L.push("");

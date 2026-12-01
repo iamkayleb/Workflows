@@ -29,6 +29,26 @@
  * That distinction is the whole point. "Ran and everything passed" and "never
  * ran" produce identical output in most harnesses, and a check that cannot
  * fail for the reason it exists is the defect this repository keeps finding.
+ *
+ * A skip is not a pass
+ * --------------------
+ * The same rule governs a skipped test, and this script got it wrong until
+ * `iamkayleb/bukay` proved the cost. Its one `[AC-5]` spec carried
+ * `test.skip(isSundayInLagos(), ...)`. On Sunday 29 November 2026 the suite
+ * ran, skipped that spec, exited 0, and the lane reported **passed** -- while
+ * the criteria table in the very same evidence file said `[AC-5] NOT MET`. The
+ * gate reads the verdict, not the table, so a criterion no browser had
+ * exercised was recorded as proven, on a `required: true` lane. Every later
+ * run, on days that were not Sundays, was red; the single green reading that
+ * made the lane look healthy was the skip.
+ *
+ * So the verdict now agrees with the table it ships: if any `[AC-n]` criterion
+ * is not met -- failed *or* skipped -- the run is `failed`. A criterion is met
+ * only when a browser proved it, and a test that did not run proved nothing.
+ *
+ * Untagged tests are deliberately exempt. A spec that claims no criterion may
+ * skip itself for a browser or a platform without failing a lane whose job is
+ * to report on criteria.
  */
 
 const fs = require('fs');
@@ -126,13 +146,24 @@ for (const r of rows) {
 
 // One row per criterion. A criterion is met only when every test tagged with
 // it passed: a criterion proven by two tests, one of which fails, is not met.
+//
+// `skipped` is kept distinct from `failed` so the table can say which it was.
+// Both mean "not met" -- a skipped test proves nothing -- but a reader
+// deserves to know whether a browser contradicted the criterion or never
+// looked. A real failure outranks a skip when a criterion has several tests.
 const byCriterion = new Map();
 for (const r of rows) {
   const tags = [...r.title.matchAll(AC_TAG_ALL)].map((m) => m[1]);
   for (const id of tags) {
     const entry = byCriterion.get(id) || { id, spec: r.spec, tests: [], status: 'passed' };
     entry.tests.push({ title: r.title, status: r.status });
-    if (!(r.status === 'passed' || r.status === 'expected')) entry.status = 'failed';
+    if (r.status === 'passed' || r.status === 'expected') {
+      // leaves whatever the criterion already is; a pass cannot rescue a miss
+    } else if (r.status === 'skipped') {
+      if (entry.status === 'passed') entry.status = 'skipped';
+    } else {
+      entry.status = 'failed';
+    }
     byCriterion.set(id, entry);
   }
 }
@@ -145,10 +176,16 @@ const failures = rows
   .filter((r) => !(r.status === 'passed' || r.status === 'expected' || r.status === 'skipped'))
   .map((r) => ({ spec: r.spec, title: r.title, error: r.error }));
 
+// A criterion the run did not prove. Skipped counts: see the header.
+const unmet = criteria.filter((c) => c.status !== 'passed');
+
 // The runner's exit code is ground truth for "did the suite pass". The tally
-// is how it passed. They are reported together so a disagreement between them
-// is visible rather than resolved silently in favour of the cheerful one.
-const status = tally.failed === 0 && runExit === 0 ? 'passed' : 'failed';
+// is how it passed. The criteria are what the lane exists to report. All three
+// are consulted so a disagreement between them is visible rather than resolved
+// silently in favour of the cheerful one -- which is precisely how a skipped
+// criterion once shipped as a green `required` check.
+const status =
+  tally.failed === 0 && runExit === 0 && unmet.length === 0 ? 'passed' : 'failed';
 
 emit({
   ...base,
@@ -158,7 +195,10 @@ emit({
       ? null
       : tally.failed > 0
         ? `${tally.failed} of ${tally.total} test(s) failed`
-        : `runner exited ${runExit} with no failing test recorded`,
+        : unmet.length > 0
+          ? `${unmet.length} criterion(s) not proven: `
+            + unmet.map((c) => `${c.id} (${c.status})`).join(', ')
+          : `runner exited ${runExit} with no failing test recorded`,
   tests: tally,
   criteria,
   untagged_tests: rows.filter((r) => !AC_TAG_ANY.test(r.title)).length,
