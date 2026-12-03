@@ -45,11 +45,33 @@ ruff check --select I --fix .
 ruff format .
 ```
 
-After running these commands the workflow inspects the resulting diff and aborts
-if any touched file falls outside the Python globs `**/*.py` or `**/*.pyi`. This
-guarantees that only import-order and formatting edits are staged. When no files
-change the branch push is skipped, but the attempt is still recorded for
+It then normalises JavaScript and TypeScript with **the project's own
+Prettier** -- the version in its `package.json` and `node_modules`, never a
+global one, because a different version reformats files the project's own
+`format:check` was happy with and the two fight forever. A repository that does
+not depend on Prettier is left alone with a notice.
+
+After running these the workflow inspects the resulting diff and aborts if a
+touched file is neither inside the allowed globs nor one the Prettier sweep
+recorded as having changed. The allowed globs are derived from the directories
+that contain `*.py`, which is right for Ruff and wrong for Prettier, so the
+sweep writes the paths it changed to `.autofix-prettier-paths` and the guard
+permits exactly those. Nothing is allowed that a sweep did not write. When no
+files change the branch push is skipped, but the attempt is still recorded for
 traceability.
+
+## What dispatches autofix
+
+A failed check or job counts when its name signals formatting or linting --
+or, for a job, when a **step that failed inside it** does. That second clause
+matters for any repository that does not name its jobs the way the Python
+consumers do: `iamkayleb/bukay` runs one job, "Next.js CI", whose "Format
+check" step fails, and a name-only match never sees it. Selectivity is
+unchanged -- a failing test job is still not a formatting failure.
+
+The changed-files filter admits anything the sweeps can repair (Python, and
+the file types Prettier handles), not Python alone. Filtering to `.py` meant a
+TypeScript-only pull request was dropped before the Prettier sweep could run.
 
 ## Reporting & labelling
 

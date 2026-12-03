@@ -152,3 +152,4 @@ coverage-local.*
 pytest-junit*.xml
 langsmith-fleet-worker-attempt.json
 artifacts/
+.autofix-prettier-paths

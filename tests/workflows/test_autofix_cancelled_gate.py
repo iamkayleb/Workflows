@@ -571,3 +571,149 @@ def test_timed_out_eligibility_mutation_is_detected(workflow, evidence, tmp_path
             regression()
 
     regression()
+
+
+# ---------------------------------------------------------------------------
+# The gate has to see a formatting failure that is not shaped like a Python
+# consumer's.
+#
+# `iamkayleb/bukay` runs one CI job, "Next.js CI", whose "Format check" step
+# fails on unformatted TypeScript. The gate matched job and check NAMES against
+# `lint-format` / `lint-ruff`, so nothing matched, autofix skipped every round,
+# and the Prettier sweep added for exactly this case was unreachable. Round
+# after round on that repository died at `prettier --check` and a person had to
+# run `pnpm format` by hand.
+#
+# Selectivity still matters: a failing test job in the same shape must NOT
+# dispatch an agent.
+# ---------------------------------------------------------------------------
+
+AUTOFIX_WORKFLOWS = [
+    ".github/workflows/autofix.yml",
+    "templates/consumer-repo/.github/workflows/autofix.yml",
+]
+
+_STEP_HARNESS = r"""
+import assert from 'node:assert/strict';
+const fixture = JSON.parse(process.env.FIXTURE);
+const output = {};
+const core = {setOutput: (key, value) => output[key] = value,
+  info: () => {}, warning: () => {}, setFailed: (message) => {throw Error(message);}};
+const context = {eventName: 'workflow_run', actor: 'fixture',
+  repo: {owner: 'stranske', repo: 'fixture'}, payload: {workflow_run: {
+    id: 100, name: 'CI', conclusion: 'failure', head_sha: 'current-head',
+    pull_requests: [{number: 7}]
+  }}};
+const github = {rest: {
+  actions: {listJobsForWorkflowRun: async () => fixture.jobs},
+  checks: {listForRef: async () => ({data: {check_runs: []}})},
+  pulls: {
+    get: async () => ({data: {number: 7, state: 'open', draft: false, labels: [],
+      head: {sha: 'current-head', ref: 'cursor/issue-578', repo: {full_name: 'stranske/fixture'}},
+      base: {repo: {full_name: 'stranske/fixture'}}}}),
+    listFiles: async () => fixture.files.map((filename) => ({filename}))
+  }
+}};
+const require = (name) => ({createTokenAwareRetry: async () => ({
+  withRetry: (fn) => fn(github),
+  paginateWithRetry: (method, params) => method(params)
+})});
+async function evaluate() {
+"""
+
+
+def _run_context(workflow, tmp_path, fixture):
+    """Execute the shipped context evaluator against one fixture."""
+    document = yaml.safe_load((ROOT / workflow).read_text())
+    script = next(
+        step["with"]["script"]
+        for job in document["jobs"].values()
+        for step in job.get("steps", [])
+        if step.get("id") == "context"
+    )
+    runner = tmp_path / "ctx.mjs"
+    runner.write_text(
+        _STEP_HARNESS + script + "\n}\nawait evaluate();\nconsole.log(JSON.stringify(output));\n"
+    )
+    completed = subprocess.run(
+        [NODE, str(runner)],
+        cwd=tmp_path,
+        env={**os.environ, "FIXTURE": json.dumps(fixture)},
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(completed.stdout)
+
+
+_NEXTJS_TS_FILES = ["app/page.tsx", "app/lib/whatsapp/link.ts"]
+
+
+@pytest.mark.parametrize("workflow", AUTOFIX_WORKFLOWS)
+def test_failed_format_step_inside_an_unrelated_job_name_dispatches(workflow, tmp_path):
+    """bukay's shape: the job name says nothing, the failed step says everything."""
+    output = _run_context(workflow, tmp_path, {
+        "jobs": [{
+            "name": "Next.js CI",
+            "conclusion": "failure",
+            "steps": [
+                {"name": "Install dependencies", "conclusion": "success"},
+                {"name": "Format check", "conclusion": "failure"},
+            ],
+        }],
+        "files": _NEXTJS_TS_FILES,
+    })
+    assert output["should_run"] == "true", (
+        "a failed 'Format check' step was not recognised, so autofix will skip and "
+        "the Prettier sweep stays unreachable"
+    )
+
+
+@pytest.mark.parametrize("workflow", AUTOFIX_WORKFLOWS)
+def test_failed_test_step_inside_the_same_job_does_not_dispatch(workflow, tmp_path):
+    """Selectivity: widening the gate must not make every red build an agent round."""
+    output = _run_context(workflow, tmp_path, {
+        "jobs": [{
+            "name": "Next.js CI",
+            "conclusion": "failure",
+            "steps": [
+                {"name": "Format check", "conclusion": "success"},
+                {"name": "Run unit tests", "conclusion": "failure"},
+            ],
+        }],
+        "files": _NEXTJS_TS_FILES,
+    })
+    assert output["should_run"] == "false", (
+        "a failing test step dispatched an autofix agent; that wastes a round on a "
+        "failure autofix cannot repair"
+    )
+
+
+@pytest.mark.parametrize("workflow", AUTOFIX_WORKFLOWS)
+def test_typescript_only_pull_request_is_not_filtered_out(workflow, tmp_path):
+    """The file filter used to require .py/.pyi, dropping every TypeScript round."""
+    output = _run_context(workflow, tmp_path, {
+        "jobs": [{
+            "name": "lint-format",
+            "conclusion": "failure",
+            "steps": [{"name": "lint-format", "conclusion": "failure"}],
+        }],
+        "files": _NEXTJS_TS_FILES,
+    })
+    assert output["should_run"] == "true", (
+        "a TypeScript-only pull request was filtered out before the Prettier sweep"
+    )
+
+
+@pytest.mark.parametrize("workflow", AUTOFIX_WORKFLOWS)
+def test_a_pull_request_with_nothing_fixable_still_skips(workflow, tmp_path):
+    """The filter still has to filter: an image-only change has nothing to format."""
+    output = _run_context(workflow, tmp_path, {
+        "jobs": [{
+            "name": "lint-format",
+            "conclusion": "failure",
+            "steps": [{"name": "lint-format", "conclusion": "failure"}],
+        }],
+        "files": ["public/logo.png", "docs/diagram.svg"],
+    })
+    assert output["should_run"] == "false"

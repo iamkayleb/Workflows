@@ -575,6 +575,9 @@ jobs:
           fi
           version="$(node -p "require('prettier/package.json').version")"
           echo "[autofix] Normalising formatting with the project's Prettier ${version}"
+          # Snapshot before writing, so the paths recorded below are the ones
+          # Prettier changed and not whatever a previous step already touched.
+          git diff --name-only > /tmp/autofix-before-prettier.txt 2>/dev/null || : > /tmp/autofix-before-prettier.txt
           # --ignore-unknown so a stray file type cannot fail the sweep; the
           # project's own .prettierignore still applies.
           npx --no-install prettier --write --ignore-unknown . || {
@@ -583,6 +586,19 @@ jobs:
           the change."
             exit 0
           }
+          # The downstream safe-sweep guard builds its allowed globs from the
+          # directories that contain *.py, which is correct for Ruff and wrong
+          # for Prettier: it would reject this step's own output and fail the
+          # job. Record what Prettier actually changed so the guard can permit
+          # exactly that and nothing wider.
+          git diff --name-only > /tmp/autofix-after-prettier.txt 2>/dev/null || : > /tmp/autofix-after-prettier.txt
+          comm -13 \
+            <(sort -u /tmp/autofix-before-prettier.txt) \
+            <(sort -u /tmp/autofix-after-prettier.txt) \
+            > .autofix-prettier-paths || : > .autofix-prettier-paths
+          if [ -s .autofix-prettier-paths ]; then
+            echo "[autofix] Prettier changed $(wc -l < .autofix-prettier-paths) file(s)"
+          fi
 
       - name: Clean cosmetic sweep
         if: steps.guard.outputs.skip != 'true' && steps.clean_mode.outputs.enabled == 'true'
@@ -774,12 +790,35 @@ jobs:
               if [ ${#allowed_patterns[@]} -eq 0 ]; then allowed_patterns=("**/*.py"); fi
             fi
             shopt -s nullglob globstar extglob
+            # Files the Prettier sweep changed are allowed by name, not by
+            # glob. The glob set is derived from the directories that hold
+            # *.py -- right for Ruff, and it would reject Prettier's own output
+            # and fail this job. Listing the exact paths keeps the guard's
+            # purpose intact: nothing is permitted that a sweep did not write.
+            prettier_paths=()
+            if [ -f .autofix-prettier-paths ]; then
+              while IFS= read -r line || [[ -n "$line" ]]; do
+                [[ -n "$line" ]] && prettier_paths+=("$line")
+              done < .autofix-prettier-paths
+            fi
             disallowed=()
             for path in "${changed_paths[@]}"; do
               if [[ -z "$path" ]]; then
                 continue
               fi
+              if [[ "$path" == ".autofix-prettier-paths" ]]; then
+                continue
+              fi
               allowed=false
+              for formatted in "${prettier_paths[@]}"; do
+                if [[ "$path" == "$formatted" ]]; then
+                  allowed=true
+                  break
+                fi
+              done
+              if [ "$allowed" = true ]; then
+                continue
+              fi
               for pattern in "${allowed_patterns[@]}"; do
                 # shellcheck disable=SC2254  # Intentionally unquoted for glob matching
                 case "$path" in
