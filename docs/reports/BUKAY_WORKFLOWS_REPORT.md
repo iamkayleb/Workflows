@@ -263,3 +263,7 @@ required.
    this fortnight were silent.
 5. **Keep the trunk green.** A red merge poisons every branch cut after it —
    it happened five times.
+
+> Rendered copy: `bukay-on-workflows-report.docx`, generated from this file with
+> `pandoc docs/reports/BUKAY_WORKFLOWS_REPORT.md -o docs/reports/bukay-on-workflows-report.docx --from=gfm --to=docx`.
+> Edit the Markdown and regenerate; do not edit the .docx.
