@@ -112,6 +112,42 @@ jobs:
               task: 'autofix-loop-resolve-context',
             });
 
+            // A failure is worth autofixing when it is a formatting or lint failure.
+            //
+            // This matched only job or check NAMES containing `lint-format` or
+            // `lint-ruff` -- a convention the Python consumers follow and nobody else
+            // does. `iamkayleb/bukay` has one CI job, "Next.js CI", whose "Format check"
+            // step fails on unformatted TypeScript. Nothing matched, autofix skipped
+            // every round, and the Prettier sweep added for exactly this case could
+            // never be reached. A capability behind a gate that cannot open for it is
+            // not a capability.
+            //
+            // Jobs carry their steps, so a job is relevant when its own name matches or
+            // when a step that FAILED inside it does. Checks carry no steps and match on
+            // name alone. Both stay selective: a failing test job is still not a
+            // formatting failure, and dispatching an agent at one wastes a round.
+            const FORMAT_SIGNAL =
+              /lint-format|lint-ruff|(^|[^a-z])format([^a-z]|$)|prettier|eslint|ruff|black|isort/;
+            const signals = (value) => FORMAT_SIGNAL.test(String(value || '').toLowerCase());
+            const failedStepSignals = (job) =>
+              (job.steps || []).some(
+                (step) =>
+                  ['failure', 'timed_out'].includes(
+                    String(step.conclusion || '').toLowerCase()
+                  ) && signals(step.name)
+              );
+            
+            // Extensions the autofix reusable can actually repair: Python through ruff,
+            // everything else through the project's own Prettier. That sweep no-ops in a
+            // repo which has not installed Prettier, so listing an extension costs
+            // nothing where it is not formattable -- whereas filtering to `.py` dropped
+            // a TypeScript-only pull request before the sweep could run.
+            const FIXABLE_EXTENSIONS = [
+              '.py', '.pyi',
+              '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
+              '.json', '.jsonc', '.css', '.scss', '.html', '.md', '.yml', '.yaml',
+            ];
+            
             const hasRelevantFailureCheck = async ({ owner, repo, ref }) => {
               const { data } = await withRetry((client) =>
                 client.rest.checks.listForRef({
@@ -127,10 +163,7 @@ jobs:
                 (cr) => ['failure', 'timed_out'].includes((cr.conclusion || '').toLowerCase())
               );
 
-              const relevantFailures = failedChecks.filter((cr) => {
-                const name = String(cr.name || '').toLowerCase();
-                return name.includes('lint-format') || name.includes('lint-ruff');
-              });
+              const relevantFailures = failedChecks.filter((cr) => signals(cr.name));
 
               if (relevantFailures.length === 0) {
                 core.info(
@@ -159,10 +192,9 @@ jobs:
               const failedJobs = jobs.filter(
                 (job) => ['failure', 'timed_out'].includes((job.conclusion || '').toLowerCase())
               );
-              const relevantFailures = failedJobs.filter((job) => {
-                const name = String(job.name || '').toLowerCase();
-                return name.includes('lint-format') || name.includes('lint-ruff');
-              });
+              const relevantFailures = failedJobs.filter(
+                (job) => signals(job.name) || failedStepSignals(job)
+              );
 
               if (relevantFailures.length === 0) {
                 core.info(
@@ -326,12 +358,12 @@ jobs:
                   core.setOutput('should_run', 'false');
                   return;
                 }
-                const hasPython = files.some(
-                  (file) =>
-                    file.filename.endsWith('.py') || file.filename.endsWith('.pyi')
+                const hasFixableFile = files.some((file) =>
+                  FIXABLE_EXTENSIONS.some((ext) => file.filename.endsWith(ext))
                 );
-              if (!hasPython) {
-                core.info('No Python files changed.');
+
+              if (!hasFixableFile) {
+                core.info('No files autofix can repair were changed.');
                 core.setOutput('should_run', 'false');
                 return;
               }
@@ -404,11 +436,12 @@ jobs:
               core.setOutput('should_run', 'false');
               return;
             }
-            const hasPython = files.some(
-              (file) => file.filename.endsWith('.py') || file.filename.endsWith('.pyi')
+            const hasFixableFile = files.some((file) =>
+              FIXABLE_EXTENSIONS.some((ext) => file.filename.endsWith(ext))
             );
-            if (!hasPython) {
-              core.info('No Python files changed.');
+
+            if (!hasFixableFile) {
+              core.info('No files autofix can repair were changed.');
               core.setOutput('should_run', 'false');
               return;
             }
