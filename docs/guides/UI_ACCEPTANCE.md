@@ -96,6 +96,30 @@ verdict is `failed` and says so. When the two disagree, the pessimistic reading
 wins and the disagreement is stated, rather than being resolved silently in
 favour of the cheerful one.
 
+A fifth: **a skipped `[AC-n]` test fails the lane.** A criterion is met only
+when a browser proved it, and a test that did not run proved nothing. Its row
+reads `NOT MET (skipped — no browser exercised it)`, and the verdict agrees
+with the row.
+
+This one was learned the expensive way. `iamkayleb/bukay` had a single `[AC-5]`
+spec carrying `test.skip(isSundayInLagos(), ...)`, because the demo tenant's
+seeded business hours are Mon–Sat. On Sunday 29 November 2026 the suite ran,
+skipped it, exited 0 — and the lane reported **passed** while the criteria
+table in the same evidence file said `[AC-5] NOT MET`. The gate reads the
+verdict, not the table. Every run on a day that was not a Sunday was red; the
+one green reading that made the lane look healthy was the skip, and it was the
+reading used to decide the lane was fine.
+
+Untagged tests are exempt: a spec that claims no criterion may skip itself for
+a browser or a platform without failing a lane whose job is to report on
+criteria.
+
+If a criterion only holds under some condition, **establish the condition in
+the spec** rather than skipping when it is absent. bukay's now opens Sunday for
+itself in `beforeAll` and closes it again in `afterAll`. A test that arranges
+its own preconditions proves the criterion every day; one that skips proves it
+on the days nobody was watching.
+
 This is deliberate, and it is the whole point. "Ran and everything passed" and
 "never ran at all" produce identical output in most harnesses — which is how a
 probe that searched its own prompt for the token it had just supplied reported a

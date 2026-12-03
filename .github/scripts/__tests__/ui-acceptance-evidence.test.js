@@ -145,6 +145,95 @@ test('skipped tests do not count as passed', () => {
   assert.equal(d.tests.passed, 0);
 });
 
+/**
+ * The bukay regression, in miniature.
+ *
+ * `e2e/today.spec.ts` carried `test.skip(isSundayInLagos(), ...)`. On Sunday
+ * 29 November 2026 the suite skipped it, Playwright exited 0, and this script
+ * reported `passed` on a `required: true` lane -- while the criteria table in
+ * the same file said `[AC-5]` was not met. The gate reads the verdict.
+ */
+test('a skipped criterion fails the verdict', () => {
+  const d = run({ report: reportOf([['[AC-5] only on a weekday', 'skipped']]) });
+  assert.equal(
+    d.status, 'failed',
+    'a criterion no browser exercised was reported as proven',
+  );
+  assert.match(d.reason, /AC-5 \(skipped\)/);
+});
+
+test('the verdict never contradicts the criteria table it ships', () => {
+  // The two disagreed for two days on bukay's trunk and nothing noticed,
+  // because only one of them is wired to the check.
+  for (const outcome of ['skipped', 'failed', 'timedOut', 'interrupted']) {
+    const d = run({ report: reportOf([[`[AC-1] ${outcome}`, outcome]]) });
+    const met = d.criteria.every((c) => c.status === 'passed');
+    assert.equal(
+      d.status === 'passed', met,
+      `with a ${outcome} test the verdict says ${d.status} and the table says `
+      + `${d.criteria.map((c) => c.status).join(',')}`,
+    );
+  }
+});
+
+test('a skip is reported as a skip, not as a failure', () => {
+  // Both are "not met", but a reader needs to know whether a browser
+  // contradicted the criterion or never looked at it.
+  const d = run({ report: reportOf([['[AC-1] skipped one', 'skipped']]) });
+  assert.equal(d.criteria[0].status, 'skipped');
+  assert.equal(d.failures.length, 0, 'a skip is not an error to quote back');
+});
+
+test('a real failure outranks a skip on the same criterion', () => {
+  const d = run({
+    report: reportOf([
+      ['[AC-1] skipped half', 'skipped'],
+      ['[AC-1] failed half', 'failed'],
+    ]),
+  });
+  assert.equal(d.criteria[0].status, 'failed');
+});
+
+test('a later pass cannot rescue a criterion that was skipped', () => {
+  const d = run({
+    report: reportOf([
+      ['[AC-1] skipped half', 'skipped'],
+      ['[AC-1] passing half', 'passed'],
+    ]),
+  });
+  assert.equal(
+    d.criteria[0].status, 'skipped',
+    'a criterion proven in part is not proven',
+  );
+  assert.equal(d.status, 'failed');
+});
+
+test('an untagged test may skip without failing the lane', () => {
+  // The lane reports on criteria. A spec that claims none may skip itself for
+  // a browser or a platform; failing the run for that would make the exemption
+  // in the header a lie.
+  const d = run({
+    report: reportOf([
+      ['[AC-1] the criterion', 'passed'],
+      ['a helper that skips on webkit', 'skipped'],
+    ]),
+  });
+  assert.equal(d.status, 'passed');
+  assert.equal(d.tests.skipped, 1);
+});
+
+test('an entirely skipped suite is failed, not passed', () => {
+  // The exact bukay shape: every tagged spec skipped, runner exit 0.
+  const d = run({
+    report: reportOf([
+      ['[AC-1] one', 'skipped'],
+      ['[AC-2] two', 'skipped'],
+    ]),
+  });
+  assert.equal(d.status, 'failed');
+  assert.match(d.reason, /2 criterion\(s\) not proven/);
+});
+
 test('the last retry decides a test outcome', () => {
   const report = {
     suites: [
