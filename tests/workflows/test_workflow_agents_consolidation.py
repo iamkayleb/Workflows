@@ -218,7 +218,21 @@ def test_consumer_guarded_merge_binds_exact_head_and_review_gate():
     text = workflow_path.read_text(encoding="utf-8")
     triggers = _workflow_on_section(yaml.safe_load(text))
     assert "pull_request" not in triggers
-    assert triggers.get("pull_request_target", {}).get("types") == ["labeled", "synchronize"]
+    # `closed` exists only for post-merge verification (request-verification). The
+    # keepalive evaluate and autofix prepare jobs also wake on it and stop on a
+    # non-open PR, so the trigger is pinned together with the gate that uses it.
+    assert triggers.get("pull_request_target", {}).get("types") == [
+        "labeled",
+        "synchronize",
+        "closed",
+    ]
+    request_verification = text.split("request-verification:", 1)[1].split("steps:", 1)[0]
+    for gate in (
+        "github.event.action == 'closed'",
+        "github.event.pull_request.merged == true",
+        "github.event.pull_request.base.ref == github.event.repository.default_branch",
+    ):
+        assert gate in request_verification, f"request-verification lost its gate: {gate}"
     guarded_merge = text.split("guarded-merge:", 1)[1]
 
     for contract in (

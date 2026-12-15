@@ -15,6 +15,10 @@ reusable workflow in the no-output section.
 <!-- OUTPUT-REFERENCE-START -->
 | Workflow | Output | Type | Description | Example |
 | --- | --- | --- | --- | --- |
+| `reusable-14-ci-ui.yml` | `status` | string enum | passed, failed, or not_run. | `needs.ui.outputs.status` |
+| `reusable-14-ci-ui.yml` | `total` | string (number-like) | Number of tests executed. | `needs.ui.outputs.total` |
+| `reusable-14-ci-ui.yml` | `failed` | string (number-like) | Number of tests that failed. | `needs.ui.outputs.failed` |
+| `reusable-14-ci-ui.yml` | `criteria-met` | string (number-like) | Number of distinct [AC-n] criteria proven by a passing test. | `needs.ui.outputs.criteria-met` |
 | `reusable-16-agents.yml` | `readiness_report` | string (JSON) | JSON report emitted by the readiness probe when enabled | `needs.agents.outputs.readiness_report` |
 | `reusable-16-agents.yml` | `readiness_table` | string (Markdown) | Markdown table emitted by the readiness probe when enabled | `needs.agents.outputs.readiness_table` |
 | `reusable-20-pr-meta.yml` | `keepalive_detected` | string (boolean-like) | Whether a keepalive comment was detected | `needs.pr_meta.outputs.keepalive_detected` |
