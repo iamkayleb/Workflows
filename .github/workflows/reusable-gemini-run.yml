@@ -860,6 +860,11 @@ jobs:
           # prints the secret; only presence and shape are reported.
           creds_dir="$HOME/.gemini/antigravity-cli"
           creds_file="$creds_dir/antigravity-oauth-token"
+          # Newer agy releases keep the same sign-in JSON under a new name,
+          # antigravity-oauth-token-unified (seen 2026-12-18; same {"token": {..., "refresh_token"}}
+          # shape). The runner downloads the newest agy unpinned, so it writes the login under
+          # BOTH names: whichever one the downloaded release reads, it finds it.
+          unified_file="$creds_dir/antigravity-oauth-token-unified"
           if [ -z "$GEMINI_OAUTH_CREDS" ]; then
             echo "missing=true" >> "$GITHUB_OUTPUT"
             echo "error=Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret" >> "$GITHUB_OUTPUT"
@@ -882,11 +887,13 @@ jobs:
           sys.exit(0 if isinstance(refresh, str) and refresh else 1)
           PY
           then
-            rm -f "$creds_file"
+            rm -f "$creds_file" "$unified_file"
             echo "missing=true" >> "$GITHUB_OUTPUT"
-            echo "error=Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret to the agy sign-in file ~/.gemini/antigravity-cli/antigravity-oauth-token (the current value has no token.refresh_token)" >> "$GITHUB_OUTPUT"
+            echo "error=Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret to the agy sign-in file ~/.gemini/antigravity-cli/antigravity-oauth-token-unified (or antigravity-oauth-token on older agy) (the current value has no token.refresh_token)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          cp "$creds_file" "$unified_file"
+          chmod 600 "$unified_file"
           echo "auth-method=agy-subscription-file" >> "$GITHUB_OUTPUT"
           echo "missing=false" >> "$GITHUB_OUTPUT"
 
@@ -995,7 +1002,7 @@ jobs:
           rm -f "$models_out"
           [ "$file_storage" = yes ] || fail "Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret (agy did not read the restored sign-in file; no file-based token storage in its log)"
           [ "$signed_in" = yes ] && [ "$rc" -eq 0 ] || \
-            fail "Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret to a current copy of ~/.gemini/antigravity-cli/antigravity-oauth-token (agy rejected the stored sign-in)"
+            fail "Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret to a current copy of ~/.gemini/antigravity-cli/antigravity-oauth-token-unified (or antigravity-oauth-token on older agy) (agy rejected the stored sign-in)"
           echo "failed=false" >> "$GITHUB_OUTPUT"
 
       - name: Resolve pinned model from shared table
@@ -1212,7 +1219,9 @@ jobs:
         # The restored subscription login is needed by the Run Gemini step only. Delete it before
         # commit/push, analysis and diagnostics steps run, whatever the run's outcome.
         if: always()
-        run: rm -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+        run: >-
+          rm -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+          "$HOME/.gemini/antigravity-cli/antigravity-oauth-token-unified"
 
       - name: Commit and push changes
         id: commit
