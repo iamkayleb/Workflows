@@ -1182,15 +1182,31 @@ jobs:
           done
           echo "requested-model=$requested_model" >> "$GITHUB_OUTPUT"
           echo "agent-execution-started=true" >> "$GITHUB_OUTPUT"
-          set +e
-          agy -p "$prompt_content" \
-            "${perm_flag[@]}" \
-            --add-dir "${GITHUB_WORKSPACE}" \
-            ${MODEL:+--model "$MODEL"} \
-            "${GEMINI_CLI_ARGS[@]}" \
-            2>&1 | tee "$SESSION_LOG" > "$output_file"
-          status=${PIPESTATUS[0]}
-          set -e
+          run_agy() {
+            local model="$1"
+            set +e
+            agy -p "$prompt_content" \
+              "${perm_flag[@]}" \
+              --add-dir "${GITHUB_WORKSPACE}" \
+              ${model:+--model "$model"} \
+              "${GEMINI_CLI_ARGS[@]}" \
+              2>&1 | tee "$SESSION_LOG" > "$output_file"
+            status=${PIPESTATUS[0]}
+            set -e
+          }
+          run_agy "${MODEL:-}"
+          # An account sees only the models its plan offers, and Google renames or retires agy
+          # model ids (gemini-4-argon-high was absent from agy 1.6.0 on a free account,
+          # 2026-12-18). When agy rejects the pinned model before doing any work, try the
+          # table's fallback once, unless the caller chose the model in its own extra args.
+          if [ "$status" -ne 0 ] && [ -n "${MODEL_FALLBACK:-}" ] && \
+             [ "$MODEL_FALLBACK" != "${MODEL:-}" ] && [ "$requested_model" = "${MODEL:-}" ] && \
+             grep -q "invalid model selection" "$output_file"; then
+            echo "::warning::agy does not offer ${MODEL}; retrying once with fallback ${MODEL_FALLBACK}."
+            requested_model="$MODEL_FALLBACK"
+            echo "requested-model=$requested_model" >> "$GITHUB_OUTPUT"
+            run_agy "$MODEL_FALLBACK"
+          fi
 
           # Diagnostic: show what Gemini did to the workspace
           echo "::group::Post-Gemini workspace diagnostics"

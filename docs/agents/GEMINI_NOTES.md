@@ -107,8 +107,13 @@ agy -p "<prompt text>" --dangerously-skip-permissions --add-dir "$GITHUB_WORKSPA
 - **`--add-dir`** must be the checkout's absolute path. Without it, `agy` works in an internal
   scratch workspace and reports success with the real tree unchanged.
 - **Model:** the id comes from the shared model table's `local` surface (for example
-  `gemini-4-argon-high`). Those are `agy` ids. The table's `hosted` ids are Gemini API ids, which
+  `gemini-4-hydrogen-high`). Those are `agy` ids. The table's `hosted` ids are Gemini API ids, which
   `agy` rejects.
+- **Model fallback:** an account sees only the models its plan offers, and Google renames or
+  retires `agy` ids (a free account on `agy` 1.6.0 had no Argon, 2026-12-18). If `agy` answers
+  `invalid model selection`, the runner retries once with the table's `fallback` model, unless the
+  caller set `--model` in `gemini_cli_args`. Run `agy models` on your own machine to see which ids
+  your account offers.
 
 Stdout is captured to `gemini-output*.md` and tee'd to `gemini-session*.log` for debugging.
 

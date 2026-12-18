@@ -1,4 +1,7 @@
+import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -2168,3 +2171,117 @@ def test_langchain_workflows_do_not_depend_on_optional_extra_declarations():
             assert "tomllib.loads" in text
             assert '"project" in data or "build-system" in data' in text
             assert "Missing canonical tools/requirements-llm.txt" in text
+
+
+_FAKE_AGY_MODELS = """#!/usr/bin/env bash
+# Records each --model it is asked for; refuses the ids in $REFUSED_MODELS like agy 1.6.0 does.
+model=""
+while [ $# -gt 0 ]; do
+  case "$1" in --model) model="$2"; shift 2 ;; *) shift ;; esac
+done
+echo "${model:-<none>}" >> "$AGY_CALLS"
+for refused in $REFUSED_MODELS; do
+  if [ "$model" = "$refused" ]; then
+    echo "error: invalid model selection (--model \\"$model\\" --effort \\"\\"): model $model is not recognized"
+    exit 1
+  fi
+done
+echo "done with ${model:-default}"
+"""
+
+
+def _subdir(tmp_path, name):
+    path = tmp_path / name
+    path.mkdir()
+    return path
+
+
+def _run_gemini_step(tmp_path, *, model, fallback, refused, extra_args=""):
+    runner = yaml.safe_load((WORKFLOWS_DIR / "reusable-gemini-run.yml").read_text(encoding="utf-8"))
+    step = next(s for s in runner["jobs"]["gemini"]["steps"] if s.get("name") == "Run Gemini")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "agy").write_text(_FAKE_AGY_MODELS)
+    (bin_dir / "agy").chmod(0o755)
+    (bin_dir / "python").write_text("#!/bin/sh\nexit 0\n")  # runner_lib parse-output stub
+    (bin_dir / "python").chmod(0o755)
+    (tmp_path / "prompt.md").write_text("do the task")
+    calls = tmp_path / "calls.txt"
+    output = tmp_path / "github_output.txt"
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_WORKSPACE": str(tmp_path),
+        "PREFLIGHT_MISSING": "false",
+        "PREFLIGHT_ERROR": "",
+        "PROMPT_FILE": "prompt.md",
+        "EXTRA_ARGS_RAW": extra_args,
+        "PR_NUMBER": "7",
+        "SKIP_PERMISSIONS": "true",
+        "PR_REF": "gemini/issue-7",
+        "MODEL": model,
+        "MODEL_EFFORT": "",
+        "MODEL_FALLBACK": fallback,
+        "AGY_CALLS": str(calls),
+        "REFUSED_MODELS": refused,
+    }
+    result = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
+    requested = [
+        line.split("=", 1)[1]
+        for line in output.read_text().splitlines()
+        if line.startswith("requested-model=")
+    ]
+    return result, calls.read_text().split(), requested
+
+
+def test_run_gemini_retries_once_with_fallback_when_agy_refuses_the_model(tmp_path):
+    """PR iamkayleb/bukay#588 (2026-12-18): a free account on agy 1.6.0 has no Argon.
+
+    agy refused the pinned gemini-4-argon-high before doing any work, and the run failed although
+    the table named a fallback the account offers. The step must retry once with the fallback and
+    report the fallback as the requested model.
+    """
+    result, calls, requested = _run_gemini_step(
+        tmp_path, model="gemini-4-argon-high", fallback="gemini-4-carbon-medium",
+        refused="gemini-4-argon-high",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == ["gemini-4-argon-high", "gemini-4-carbon-medium"]
+    assert requested[-1] == "gemini-4-carbon-medium"
+    assert "retrying once with fallback" in result.stdout
+
+
+def test_run_gemini_does_not_retry_other_failures_or_a_callers_own_model(tmp_path):
+    # Both models refused: exactly one retry, then the failure stands.
+    result, calls, _ = _run_gemini_step(
+        _subdir(tmp_path, "a"),
+        model="m1", fallback="m2", refused="m1 m2",
+    )
+    assert result.returncode == 1
+    assert calls == ["m1", "m2"]
+    # The caller chose --model in gemini_cli_args: its choice is never swapped out.
+    result, calls, _ = _run_gemini_step(
+        _subdir(tmp_path, "b"),
+        model="m1", fallback="m2", refused="m3", extra_args="--model m3",
+    )
+    assert result.returncode == 1
+    assert calls == ["m3"]
+    # No fallback configured: no retry.
+    result, calls, _ = _run_gemini_step(
+        _subdir(tmp_path, "c"),
+        model="m1", fallback="", refused="m1",
+    )
+    assert result.returncode == 1
+    assert calls == ["m1"]
+
+
+def test_gemini_table_fallback_can_fire_for_the_coding_model():
+    """The resolver blanks a fallback equal to the model, so they must differ for implement work."""
+    table = json.loads(Path(".github/agents/model-table.json").read_text(encoding="utf-8"))
+    gemini = table["providers"]["gemini"]
+    assert gemini["fallback"] != gemini["models"]["full"]
+    assert gemini["fallback"] != gemini["models"]["mid"]
