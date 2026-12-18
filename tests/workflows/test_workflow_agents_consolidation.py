@@ -1980,6 +1980,17 @@ def test_hosted_gemini_runs_on_subscription_login_never_api_key():
     assert preflight["env"]["GEMINI_OAUTH_CREDS"] == "${{ secrets.GEMINI_OAUTH_CREDS || '' }}"
     assert 'creds_dir="$HOME/.gemini/antigravity-cli"' in preflight["run"]
     assert 'creds_file="$creds_dir/antigravity-oauth-token"' in preflight["run"]
+    # Newer agy reads the same login from antigravity-oauth-token-unified; the runner writes both
+    # names (only after the shape check passes) and the cleanup step removes both.
+    assert 'unified_file="$creds_dir/antigravity-oauth-token-unified"' in preflight["run"]
+    assert preflight["run"].count('cp "$creds_file" "$unified_file"') == 1
+    assert preflight["run"].index('cp "$creds_file" "$unified_file"') > preflight["run"].index(
+        "token.get(\"refresh_token\")"
+    )
+    cleanup = steps[names.index("Remove Gemini login")]
+    assert cleanup["if"] == "always()"
+    assert "antigravity-oauth-token-unified" in cleanup["run"]
+    assert f"{token_path} " in cleanup["run"] or f'"{token_path}"' in cleanup["run"]
     assert "Missing Gemini auth: set the GEMINI_OAUTH_CREDS secret" in preflight["run"]
 
     signin = steps[names.index("Check Gemini subscription sign-in")]

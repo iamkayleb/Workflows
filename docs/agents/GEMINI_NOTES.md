@@ -43,7 +43,8 @@ with `version`, `url`, `sha512`), the same manifest Google's installer
 
 ## Authentication
 
-`agy` keeps a personal sign-in as a JSON file, `~/.gemini/antigravity-cli/antigravity-oauth-token`:
+`agy` keeps a personal sign-in as a JSON file, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
+(releases before December 2026 named it `antigravity-oauth-token`; the runner writes both names):
 `{"token": {access_token, token_type, refresh_token, expiry, expires_in}, "auth_method":
 "consumer", ...}`.
 
@@ -79,7 +80,7 @@ written back to the secret. The secret needs replacing only after a sign-out or 
 already are), then load the file straight into the secret without displaying it:
 
 ```bash
-gh secret set GEMINI_OAUTH_CREDS --repo stranske/Workflows < ~/.gemini/antigravity-cli/antigravity-oauth-token
+gh secret set GEMINI_OAUTH_CREDS --repo <owner>/<repo> < ~/.gemini/antigravity-cli/antigravity-oauth-token-unified
 ```
 
 **Quota.** Hosted runs spend the same personal quota as the local `agy` lanes. "RESOURCE_EXHAUSTED
