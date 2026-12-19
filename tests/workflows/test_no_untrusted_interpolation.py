@@ -355,11 +355,6 @@ REVIEWED_SCRIPT_INTERPOLATIONS = frozenset(
         ),
         (
             ".github/workflows/reusable-11-ci-node.yml",
-            "tests/step-2/run",
-            "inputs.package-manager",
-        ),
-        (
-            ".github/workflows/reusable-11-ci-node.yml",
             "tests/step-3/run",
             "inputs.package-manager",
         ),
@@ -380,7 +375,12 @@ REVIEWED_SCRIPT_INTERPOLATIONS = frozenset(
         ),
         (
             ".github/workflows/reusable-11-ci-node.yml",
-            "tests/step-6/run",
+            "tests/step-7/run",
+            "inputs.package-manager",
+        ),
+        (
+            ".github/workflows/reusable-11-ci-node.yml",
+            "tests/step-7/run",
             "inputs.test-runner",
         ),
         (

@@ -218,6 +218,16 @@ jobs:
         with:
           fetch-depth: 1
 
+      # pnpm must be on PATH before setup-node: its pnpm cache asks `pnpm store path`, and
+      # without pnpm the job fails at "Setup Node" ("Unable to locate executable file: pnpm",
+      # iamkayleb/splitwise#1, the first pnpm consumer of this workflow). The version comes
+      # from the consumer's package.json `packageManager` field.
+      - name: Setup pnpm
+        if: inputs['package-manager'] == 'pnpm'
+        uses: pnpm/action-setup@v6.0.10
+        with:
+          package_json_file: ${{ inputs['working-directory'] || '.' }}/package.json
+
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -268,7 +278,7 @@ jobs:
           pm="${{ inputs['package-manager'] }}"
           case "${pm}" in
             npm) npm run lint --if-present || npx eslint . ;;
-            pnpm) pnpm run lint --if-present || pnpm exec eslint . ;;
+            pnpm) pnpm run --if-present lint || pnpm exec eslint . ;;
             yarn) yarn run lint --if-present || yarn exec eslint . ;;
           esac
 
@@ -279,7 +289,7 @@ jobs:
           pm="${{ inputs['package-manager'] }}"
           case "${pm}" in
             npm) npm run format:check --if-present || npx prettier --check . ;;
-            pnpm) pnpm run format:check --if-present || pnpm exec prettier --check . ;;
+            pnpm) pnpm run --if-present format:check || pnpm exec prettier --check . ;;
             yarn) yarn run format:check --if-present || yarn exec prettier --check . ;;
           esac
 
@@ -290,7 +300,7 @@ jobs:
           pm="${{ inputs['package-manager'] }}"
           case "${pm}" in
             npm) npm run typecheck --if-present || npx tsc --noEmit ;;
-            pnpm) pnpm run typecheck --if-present || pnpm exec tsc --noEmit ;;
+            pnpm) pnpm run --if-present typecheck || pnpm exec tsc --noEmit ;;
             yarn) yarn run typecheck --if-present || yarn exec tsc --noEmit ;;
           esac
 
@@ -324,7 +334,7 @@ jobs:
               ;;
             pnpm)
               if [ "${runner}" = "vitest" ]; then
-                pnpm run test --if-present -- --runInBand || pnpm exec vitest run --coverage
+                pnpm run --if-present test -- --runInBand || pnpm exec vitest run --coverage
               else
                 coverage_flags=()
                 if [ "${COVERAGE_ENABLED}" = "true" ]; then
@@ -334,7 +344,7 @@ jobs:
                   coverage_flags+=(--coverageReporters=cobertura)
                   coverage_flags+=(--coverageReporters=lcov)
                 fi
-                if ! pnpm run test --if-present -- --runInBand "${coverage_flags[@]}"; then
+                if ! pnpm run --if-present test -- --runInBand "${coverage_flags[@]}"; then
                   pnpm exec jest --runInBand "${coverage_flags[@]}"
                 fi
               fi
