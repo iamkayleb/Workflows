@@ -329,6 +329,7 @@ EXPECTED_NAMES = {
     "reusable-11-ci-node.yml": "Reusable Node CI",
     "reusable-12-ci-docker.yml": "Reusable Docker Smoke",
     "reusable-13-cross-repo-smoke.yml": "Reusable Cross-Repo Smoke",
+    "reusable-14-ci-ui.yml": "Reusable UI Acceptance",
     "reusable-16-agents.yml": "Reusable 16 Agents",
     "reusable-18-autofix.yml": "Reusable 18 Autofix",
     "reusable-19-dependency-repair-contract.yml": "Reusable 19 Dependency Repair Contract",

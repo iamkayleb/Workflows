@@ -67,7 +67,11 @@ def test_consumer_operator_docs_match_gate_followup_topology() -> None:
     for agent, display_name in (("cursor", "Cursor"), ("gemini", "Gemini")):
         job_id = f"run-{agent}"
         job = jobs[job_id]
-        assert job["uses"] == f"stranske/Workflows/.github/workflows/reusable-{agent}-run.yml@main"
+        # Match the repository name, never a hard-coded owner: this fork repoints
+        # its consumer entry points to its own control plane.
+        owner, _, rest = job["uses"].partition("/")
+        assert owner and "/" not in owner
+        assert rest == f"Workflows/.github/workflows/reusable-{agent}-run.yml@main"
         expected_condition = " ".join(
             (
                 f"needs.evaluate.outputs.agent_type == '{agent}' &&",
