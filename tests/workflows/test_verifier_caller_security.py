@@ -34,6 +34,7 @@ SECRET_MAPPING = {
         "MUSE_API_KEY",
         "VERIFIER_GEMINI_API_KEY",
         "CURSOR_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
         "LANGSMITH_API_KEY",
     ]
 } | {
