@@ -111,3 +111,18 @@ def test_a_callers_own_model_or_provider_wins(tmp_path: Path) -> None:
     )
     assert _flag(args, "--provider") == "openai"
     assert "--model" not in args
+
+
+def test_a_caller_naming_github_models_and_a_model_gets_exactly_that(tmp_path: Path) -> None:
+    args, _ = _evaluator_args(
+        tmp_path, VERIFIER_PROVIDER="github-models", VERIFIER_MODEL="openai/gpt-5"
+    )
+    assert _flag(args, "--provider") == "github-models"
+    assert _flag(args, "--model") == "openai/gpt-5"
+
+
+def test_github_models_without_a_model_is_still_not_forwarded(tmp_path: Path) -> None:
+    # No reviewed selection exists for GitHub Models, so the provider alone
+    # would resolve no client; the evaluator keeps its ordinary auto path.
+    args, _ = _evaluator_args(tmp_path, VERIFIER_PROVIDER="github-models")
+    assert "--provider" not in args
