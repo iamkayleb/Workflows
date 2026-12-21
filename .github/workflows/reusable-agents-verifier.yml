@@ -1173,6 +1173,9 @@ jobs:
           VERIFIER_DIFF_PATH: ${{ steps.context.outputs.diff_path }}
           VERIFIER_MODEL: ${{ inputs.model }}
           VERIFIER_PROVIDER: ${{ inputs.provider }}
+          # Opt-in keyless judge, set per consumer repository. Empty by default,
+          # so repos with paid judge keys keep the reviewed slot order unchanged.
+          VERIFIER_GITHUB_MODELS_MODEL: ${{ vars.VERIFIER_GITHUB_MODELS_MODEL || '' }}
         run: |
           set -euo pipefail
           context_file="$VERIFIER_CONTEXT_PATH"
@@ -1181,6 +1184,28 @@ jobs:
           provider="$VERIFIER_PROVIDER"
           if [ "$provider" = "auto" ]; then
             provider=""
+          fi
+          # A repo with neither paid judge key resolves no reviewed slot, so every
+          # evaluate run ends UNVERIFIABLE_INPUT. When that repo has opted in with
+          # VERIFIER_GITHUB_MODELS_MODEL, name GitHub Models and the model
+          # explicitly: GITHUB_TOKEN reaches it, and the shared slot order and
+          # registry selections stay untouched for every other repo and tool.
+          keyless_github_models=false
+          if [ -z "$model" ] && [ -z "$provider" ] \
+            && [ -z "${OPENAI_API_KEY:-}" ] && [ -z "${CLAUDE_API_STRANSKE:-}" ] \
+            && [ -n "${VERIFIER_GITHUB_MODELS_MODEL:-}" ]; then
+            keyless_github_models=true
+            model="$VERIFIER_GITHUB_MODELS_MODEL"
+            echo "::notice title=Keyless verifier judge::No paid judge key is set; evaluating with GitHub Models ${model} (repository variable VERIFIER_GITHUB_MODELS_MODEL)."
+          fi
+          # A caller that names GitHub Models and a model (a manual dispatch,
+          # for example) gets exactly that. GitHub Models has no reviewed
+          # selection, so without the explicit pair the evaluator builds no
+          # client. The dedup identity already includes the model, so this is
+          # also how an operator re-evaluates a PR whose keyless attempt ended
+          # incomplete: a different model is a different assessment.
+          if [ "$provider" = "github-models" ] && [ -n "$model" ]; then
+            keyless_github_models=true
           fi
 
           # Build args array
@@ -1193,6 +1218,9 @@ jobs:
           fi
           if [ -n "$provider" ] && [ "$provider" != "github-models" ]; then
             args+=(--provider "$provider")
+          fi
+          if [ "$keyless_github_models" = true ]; then
+            args+=(--provider github-models)
           fi
           agent_label="${{ steps.agent.outputs.agent_label || '' }}"
           from_label="${{ steps.agent.outputs.from_label || '' }}"
