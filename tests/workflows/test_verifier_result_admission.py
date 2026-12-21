@@ -70,6 +70,8 @@ def _publish_and_settle(
         "steps.llm_compare.outputs.verdict": outputs["verdict"] if mode == "compare" else "",
         "steps.verdict.outputs.verdict": "",
         "steps.retained_recovery.outputs.verdict": "",
+        # Opt-in Claude CLI judge: unset, as in a repo that has not opted in.
+        "vars.VERIFIER_CLAUDE_CLI_MODEL || ''": "",
     }
 
     def render(text):

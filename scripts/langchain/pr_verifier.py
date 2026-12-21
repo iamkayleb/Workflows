@@ -7275,7 +7275,7 @@ def _legacy_capacity_route(client: object) -> bool:
     """
     if _legacy_github_chat(client):
         return True
-    if isinstance(client, (CapacityBackupClient, CursorCliBackupClient)):
+    if isinstance(client, (CapacityBackupClient, CursorCliBackupClient, ClaudeCliJudgeClient)):
         # Same standing as a registered standard route without native count facts; expanded never.
         return os.environ.get("VERIFIER_EVIDENCE_PROFILE") != "expanded"
     if os.environ.get("VERIFIER_EVIDENCE_PROFILE") == "expanded":
@@ -8275,6 +8275,8 @@ def evaluate_pr(
         EvaluationResult with verdict, scores, and concerns.
     """
     resolved = _get_llm_client(model=model, provider=provider)
+    if resolved is None:
+        resolved = _claude_cli_judge(model, provider)
     coverage = prompt_coverage(context, diff, evaluate_minimum=True)
     if resolved is None:
         return _apply_coverage_floor(
@@ -8853,6 +8855,122 @@ class CursorCliBackupClient:
         if response.returncode or not isinstance(envelope, dict) or envelope.get("is_error"):
             raise RuntimeError(f"capacity backup Cursor CLI error (rc {response.returncode})")
         return SimpleNamespace(content=last_verdict_object_text(str(envelope.get("result") or "")))
+
+
+class ClaudeCliJudgeClient:
+    """The Claude Code CLI, read-only, as the evaluate judge where no paid key is set (invoke only).
+
+    Opt-in per repository through ``VERIFIER_CLAUDE_CLI_MODEL``. It bills the Claude subscription
+    behind ``CLAUDE_CODE_OAUTH_TOKEN``, the same login the Claude implementation runs use. It runs
+    with no tools, no MCP servers and no settings files, in an empty scratch directory with only
+    PATH/HOME/locale and the token in its environment, so it sees the prompt and nothing else on
+    the runner. The flags are those of ``tools.subscription_llm`` (the read-only analysis client).
+    """
+
+    key_env = "CLAUDE_CODE_OAUTH_TOKEN"
+    default_timeout = 600
+
+    def __init__(self, *, model: str, claude: str = "claude", timeout: int | None = None) -> None:
+        if timeout is None:
+            raw = os.environ.get("VERIFIER_CLAUDE_CLI_TIMEOUT", "").strip()
+            timeout = int(raw) if raw.isdigit() and int(raw) > 0 else self.default_timeout
+        self.model, self.claude, self.timeout = model, claude, timeout
+
+    def available(self) -> bool:
+        import shutil
+
+        return shutil.which(self.claude) is not None
+
+    def build_command(self) -> list[str]:
+        return [
+            self.claude,
+            "-p",
+            "--model",
+            self.model,
+            "--output-format",
+            "json",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--mcp-config",
+            '{"mcpServers":{}}',
+            "--setting-sources",
+            "",
+            "--no-session-persistence",
+        ]
+
+    def invoke(self, prompt: str, config: Any = None, **_: Any) -> Any:
+        del config  # the CLI takes no LangChain run config
+        import subprocess
+        import tempfile
+        from types import SimpleNamespace
+
+        key = os.environ.get(self.key_env, "")
+        if not key:
+            raise RuntimeError(f"{self.key_env} is not set")
+        env = {
+            k: os.environ[k]
+            for k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
+            if k in os.environ
+        }
+        env[self.key_env] = key
+        with tempfile.TemporaryDirectory(prefix="verifier-claude-") as scratch:
+            try:
+                response = subprocess.run(  # noqa: S603 - fixed argv, prompt on stdin
+                    self.build_command(),
+                    input=prompt,
+                    capture_output=True,
+                    text=True,
+                    cwd=scratch,
+                    timeout=self.timeout,
+                    check=False,
+                    env=env,
+                )
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"Claude CLI judge timed out after {self.timeout}s") from None
+            except OSError as exc:
+                raise RuntimeError(f"Claude CLI judge unavailable: {type(exc).__name__}") from None
+        try:
+            envelope = json.loads(response.stdout)
+        except ValueError:
+            raise RuntimeError(
+                f"Claude CLI judge returned an unexpected body (rc {response.returncode})"
+            ) from None
+        if response.returncode or not isinstance(envelope, dict) or envelope.get("is_error"):
+            subtype = envelope.get("subtype") if isinstance(envelope, dict) else None
+            raise RuntimeError(
+                f"Claude CLI judge error (rc {response.returncode}, {subtype or 'no subtype'})"
+            )
+        return SimpleNamespace(content=last_verdict_object_text(str(envelope.get("result") or "")))
+
+
+def _claude_cli_judge(model: str | None, provider: str | None) -> tuple[object, str] | None:
+    """The opt-in Claude CLI judge, used only when no reviewed judge resolved.
+
+    Returns None (so evaluation stays UNVERIFIABLE_INPUT, exactly as before) unless the repository
+    set ``VERIFIER_CLAUDE_CLI_MODEL``, the caller named no provider, ``CLAUDE_CODE_OAUTH_TOKEN`` is
+    present and the ``claude`` CLI is installed. A caller that names a Claude model (a manual
+    dispatch, say) gets that model; a caller that names any other model is never silently given
+    Claude instead. The strict expanded and semantic paths keep their native-count contracts and
+    never take this route.
+    """
+    configured = os.environ.get("VERIFIER_CLAUDE_CLI_MODEL", "").strip()
+    if not configured or provider:
+        return None
+    if os.environ.get("VERIFIER_EVIDENCE_PROFILE") == "expanded" or _semantic_mode():
+        return None
+    if model and not model.startswith("claude-"):
+        return None
+    chosen = model or configured
+    client = ClaudeCliJudgeClient(model=chosen)
+    if not os.environ.get(client.key_env) or not client.available():
+        LOGGER.warning(
+            "VERIFIER_CLAUDE_CLI_MODEL is set, but %s or the claude CLI is missing",
+            client.key_env,
+        )
+        return None
+    LOGGER.info("No reviewed judge resolved; evaluating with the Claude CLI (%s)", chosen)
+    return client, f"claude-cli/{chosen}"
 
 
 def last_verdict_object_text(text: str) -> str:

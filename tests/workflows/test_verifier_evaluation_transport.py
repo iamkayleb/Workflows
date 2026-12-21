@@ -76,6 +76,8 @@ def _run(
         "steps.context.outputs.pr_number": "4175",
         "inputs.ci_workflows": '["ci.yml"]',
         "inputs.evidence_profile": "expanded",
+        # Opt-in Claude CLI judge: unset, as in a repo that has not opted in.
+        "vars.VERIFIER_CLAUDE_CLI_MODEL || ''": "",
     }
 
     def render(text):
@@ -196,6 +198,7 @@ def _run(
                     "GITHUB_TOKEN",
                     "OPENAI_API_KEY",
                     "CLAUDE_API_STRANSKE",
+                    "CLAUDE_CODE_OAUTH_TOKEN",
                     "LANGSMITH_API_KEY",
                 }
             },

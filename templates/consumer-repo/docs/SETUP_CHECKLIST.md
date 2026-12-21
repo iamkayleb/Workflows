@@ -448,6 +448,7 @@ Navigate to: **Settings** → **Secrets and variables** → **Actions** → **Va
 |---------------|-------------|---------------|
 | `ALLOWED_KEEPALIVE_LOGINS` | GitHub usernames allowed to trigger keepalive | `stranske` |
 | `USE_CONSOLIDATED_WORKFLOWS` | Use the consolidated `agents-80-pr-event-hub.yml` + `agents-81-gate-followups.yml` hubs instead of the legacy split workflows. Set `true` for all new repos. | `true` |
+| `VERIFIER_CLAUDE_CLI_MODEL` | Optional. For a repo with neither `OPENAI_API_KEY` nor `CLAUDE_API_STRANSKE`: the verifier's evaluate mode then judges with the Claude CLI on the `CLAUDE_CODE_OAUTH_TOKEN` subscription instead of ending `UNVERIFIABLE_INPUT`. Ignored whenever a paid judge resolves. Leave unset to keep the reviewed judges only. | `claude-sonnet-5-5` |
 
 Add the variables:
 - [ ] `ALLOWED_KEEPALIVE_LOGINS` — Comma-separated list of usernames
