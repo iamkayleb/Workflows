@@ -135,6 +135,12 @@ on:
           and deleted right after it. agy refreshes the hour-long access token from the stored
           refresh_token, which does not rotate, so nothing is written back to the secret.
         required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: >-
+          Optional Claude subscription token. Used only by the post-run task-completion
+          analysis when the Codex subscription CLI is unavailable on the runner, so a repo
+          without Codex still gets finished tasks ticked. Never passed to the Gemini run.
+        required: false
       GEMINI_API_KEY:
         description: >-
           DEPRECATED and IGNORED. Hosted gemini never runs on an API key (owner decision
@@ -1549,17 +1555,42 @@ jobs:
           inputs.pr_number != ''
         env:
           WORKFLOWS_ANALYSIS_CLI: codex
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          CLAUDE_CLI_VERSION: 2.1.302
           PYTHONPATH: ${{ github.workspace }}/.workflows-lib:${{ github.workspace }}
           PR_NUM: ${{ inputs.pr_number }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if ! command -v codex >/dev/null 2>&1 || [ ! -s "$HOME/.codex/auth.json" ]; then
+          # Codex stays the first choice. Without it, a repo that holds the Claude
+          # subscription token analyses with the Claude CLI (the same read-only client the
+          # Claude runner uses), so a Gemini run's finished tasks are still ticked. Without
+          # either, the run is unchanged: no analysis and no API fallback.
+          if command -v codex >/dev/null 2>&1 && [ -s "$HOME/.codex/auth.json" ]; then
+            :  # WORKFLOWS_ANALYSIS_CLI stays codex (step env)
+          elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+            if ! command -v claude >/dev/null 2>&1; then
+              prefix="$RUNNER_TEMP/agent-cli/claude-analysis"
+              mkdir -p "$prefix"
+              if NPM_CONFIG_PREFIX="$prefix" npm install -g "@anthropic-ai/claude-code@${CLAUDE_CLI_VERSION}" >/dev/null 2>&1; then
+                export PATH="$prefix/bin:$PATH"
+              fi
+            fi
+            if command -v claude >/dev/null 2>&1; then
+              WORKFLOWS_ANALYSIS_CLI=claude
+            else
+              echo "::notice::Claude CLI install failed; subscription analysis unavailable"
+              echo "llm-analysis-run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
             echo "::notice::Subscription analysis unavailable; no API fallback"
             echo "llm-analysis-run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          export WORKFLOWS_ANALYSIS_CLI
+          echo "Task-completion analysis CLI: ${WORKFLOWS_ANALYSIS_CLI}"
 
           SESSION_LOG="${{ steps.analyze_session.outputs.session-file }}"
           ANALYSIS_FILE="gemini-analysis-${PR_NUM}.json"
