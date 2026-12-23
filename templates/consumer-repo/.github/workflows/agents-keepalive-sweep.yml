@@ -129,11 +129,16 @@ jobs:
                 name.startsWith('agent:') &&
                 !['agent:needs-attention', 'agent:rate-limited', 'agent:retry'].includes(name),
               );
-              return !pr.draft &&
-                routingLabels.length > 0 &&
-                labelNames.includes('agents:keepalive');
+              // Consolidated mode: agents-81 drives every PR with an executable `agent:*`
+              // routing label (keepalive_loop.js: keepalive_enabled && hasAgentLabel), with
+              // or without `agents:keepalive`. The sweep therefore watches the same set; a
+              // PR opened by the issue bridge carries only `agent:<name>`, and requiring the
+              // opt-in label here left such a PR stalled forever after a zero-commit round.
+              // The dispatched evaluation keeps every guardrail (pause, needs-human,
+              // max-runs:0, debounce), so this widens nothing the loop itself would not do.
+              return !pr.draft && routingLabels.length > 0;
             });
-            core.info(`Open PRs: ${prs.length}; non-draft keepalive agent PRs: ${eligible.length}`);
+            core.info(`Open PRs: ${prs.length}; non-draft agent PRs: ${eligible.length}`);
             let dispatched = 0;
             let replayDispatched = 0;
             let challenged = 0;

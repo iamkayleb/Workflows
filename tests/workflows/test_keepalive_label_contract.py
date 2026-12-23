@@ -95,8 +95,13 @@ def test_keepalive_sweeps_normalize_the_opt_in_label_before_filtering() -> None:
     consumer_workflow = SWEEP_PATHS[1].read_text(encoding="utf-8")
     assert root_workflow.count("(label.name || '').toLowerCase()") == 2
     assert consumer_workflow.count("(label.name || '').toLowerCase()") == 4
+    # The root sweep and the consumer non-consolidated sweep require the opt-in label; the
+    # consumer consolidated sweep watches every executable agent PR, exactly the set agents-81
+    # drives, so a zero-commit round cannot strand a bridge-opened PR (2026-12-22).
+    assert root_workflow.count("labelNames.includes('agents:keepalive')") == 1
+    assert consumer_workflow.count("labelNames.includes('agents:keepalive')") == 1
+    assert consumer_workflow.count("return !pr.draft && routingLabels.length > 0;") == 1
     required_snippets = (
-        "labelNames.includes('agents:keepalive')",
         "const routingLabels = labelNames.filter",
         "'agent:needs-attention', 'agent:rate-limited', 'agent:retry'",
         "(label.name || '').toLowerCase() === 'agent:needs-attention'",

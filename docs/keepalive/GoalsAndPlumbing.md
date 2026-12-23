@@ -130,7 +130,7 @@ Keepalive **must not** dispatch an agent unless *all* conditions hold:
 
 ### Periodic re-evaluation (keepalive sweep)
 
-Eligible-but-idle PRs must be re-evaluated even when no Gate completion or label event fires. The hourly `agents-keepalive-sweep.yml` workflow selects every open non-draft PR carrying both an `agent:*` routing label and `agents:keepalive`, then dispatches the PR's registered evaluation workflow:
+Eligible-but-idle PRs must be re-evaluated even when no Gate completion or label event fires. The hourly `agents-keepalive-sweep.yml` workflow selects every open non-draft PR carrying an `agent:*` routing label and dispatches the PR's registered evaluation workflow. The root sweep and the consumer non-consolidated sweep also require `agents:keepalive`; the consumer consolidated sweep does not, because agents-81 drives every executable agent PR with or without it, and a PR opened by the issue bridge carries only `agent:<name>`. Requiring the label there stranded such a PR after any round that ended with no commit:
 
 | Mode | `vars.USE_CONSOLIDATED_WORKFLOWS` | Sweep job | Loop dispatched |
 |------|-----------------------------------|-----------|-----------------|
