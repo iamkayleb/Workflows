@@ -954,6 +954,7 @@ jobs:
     uses: iamkayleb/Workflows/.github/workflows/reusable-gemini-run.yml@main
     secrets:
       GEMINI_OAUTH_CREDS: ${{ secrets.GEMINI_OAUTH_CREDS }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       WORKFLOWS_APP_ID: >-
         ${{ secrets.KEEPALIVE_APP_ID || secrets.WORKFLOWS_APP_ID }}
       WORKFLOWS_APP_PRIVATE_KEY: >-
