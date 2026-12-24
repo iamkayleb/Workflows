@@ -68,8 +68,13 @@ on:
 # When this reusable is called by another workflow_call workflow (like agents-63-issue-intake),
 # having top-level permissions with models:read causes startup_failure.
 
+# One queue PER ISSUE. Called from a consumer's intake workflow, `github.workflow` and `github.ref`
+# are the same for every issue event (the intake name and the default branch), so keying on them
+# alone put every issue in one queue: labelling two issues a second apart cancelled the first one's
+# bridge (iamkayleb/splitwise#33, cancelled by #26's run on 2026-12-23, when a dispatcher began
+# labelling issues in bursts). A newer event on the SAME issue still replaces an older one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.issue_number || github.event.issue.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
