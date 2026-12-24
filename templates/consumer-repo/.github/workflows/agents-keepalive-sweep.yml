@@ -19,7 +19,14 @@
 
 name: Agents Keepalive Sweep
 
+# A merge to the default branch is ALSO a trigger (2026-12-24). It is the moment an open agent PR
+# can go stale without any event of its own: the base moved, the PR now conflicts, and no Gate run
+# or label change will ever wake its loop. On splitwise #36 that wait was the hourly cron, which
+# GitHub ran once in about ten hours on 23 December. A merged PR's run takes its workflow file from
+# the merge commit on the default branch, never from a PR branch.
 on:
+  pull_request:
+    types: [closed]
   schedule:
     - cron: '23 * * * *'   # hourly, off-peak minute
   workflow_dispatch:
@@ -67,8 +74,16 @@ jobs:
   sweep_consolidated:
     name: Re-evaluate stalled agent PRs (consolidated)
     runs-on: ubuntu-latest
-    if: vars.USE_CONSOLIDATED_WORKFLOWS == 'true'
+    if: >-
+      vars.USE_CONSOLIDATED_WORKFLOWS == 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.merged == true)
     steps:
+      # GitHub computes a PR's mergeability lazily after its base moves; give it a moment so the
+      # loop's conflict check reads `dirty`, not `unknown`.
+      - name: Let mergeability settle after a merge
+        if: github.event_name == 'pull_request'
+        run: sleep 60
+
       - name: Checkout API client helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -272,8 +287,14 @@ jobs:
   sweep_nonconsolidated:
     name: Re-evaluate stalled agent PRs (non-consolidated)
     runs-on: ubuntu-latest
-    if: vars.USE_CONSOLIDATED_WORKFLOWS != 'true'
+    if: >-
+      vars.USE_CONSOLIDATED_WORKFLOWS != 'true' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.merged == true)
     steps:
+      - name: Let mergeability settle after a merge
+        if: github.event_name == 'pull_request'
+        run: sleep 60
+
       - name: Checkout API client helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -467,7 +488,10 @@ jobs:
 
   reclaim_stale_belt_claims:
     name: Reclaim stale belt claims
-    if: github.event_name == 'schedule' || inputs.dry_run != 'true'
+    # Claim reclaim stays on the clock and the button: a merge says nothing about stale claims.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name == 'schedule' || inputs.dry_run != 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
