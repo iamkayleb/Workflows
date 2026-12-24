@@ -37,7 +37,7 @@ Check `git status` to identify files with conflicts.
    git merge origin/{{base_branch}}
    ```
    
-   If this succeeds without conflicts, you're done - just push the merge commit.
+   If this succeeds without conflicts, commit the merge (step 5) and stop.
 
 3. **For each conflicting file:**
    - Look for conflict markers: `<<<<<<<`, `=======`, `>>>>>>>`
@@ -64,6 +64,11 @@ Check `git status` to identify files with conflicts.
    git add .
    git commit -m "fix: resolve merge conflicts with {{base_branch}}"
    ```
+
+   **Do not run `git push`.** The workflow pushes your commit after you finish, with
+   the token that lets the PR's checks run. A push from inside your session uses a
+   token GitHub treats differently: the PR's checks are then held at
+   "action required" and the PR stalls until someone approves them by hand.
 
 ## Resolution Guidelines
 
