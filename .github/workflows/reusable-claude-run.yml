@@ -665,6 +665,12 @@ jobs:
           inputs.prompt_file == '.github/codex/prompts/fix_merge_conflicts.md'
         env:
           WORKFLOW_BASE_REF: ${{ inputs.base_ref || github.event.pull_request.base.ref || '' }}
+          # A keepalive round dispatched by the sweep (workflow_dispatch) carries no pull_request
+          # event and no base_ref, and actions/checkout sets no origin/HEAD, so all three sources
+          # above are empty. Ask GitHub for the PR's base, then the repository default branch.
+          CONFLICT_PR_NUMBER: ${{ inputs.pr_number || '' }}
+          CONFLICT_DEFAULT_BRANCH: ${{ github.event.repository.default_branch || '' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -679,6 +685,13 @@ jobs:
               git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null |
                 sed 's@^refs/remotes/origin/@@'
             } || true)"
+          fi
+          if [ -z "$base_branch" ] && [ -n "${CONFLICT_PR_NUMBER:-}" ]; then
+            base_branch="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${CONFLICT_PR_NUMBER}" \
+              --jq '.base.ref' 2>/dev/null || true)"
+          fi
+          if [ -z "$base_branch" ] && [ -n "${CONFLICT_DEFAULT_BRANCH:-}" ]; then
+            base_branch="$CONFLICT_DEFAULT_BRANCH"
           fi
           if [ -z "$base_branch" ]; then
             echo "Error: could not determine base branch automatically." >&2
