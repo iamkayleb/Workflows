@@ -117,6 +117,14 @@ on:
         required: false
         default: 'main'
         type: string
+      tick-criteria:
+        description: >-
+          On a same-repository pull request, tick each `- [ ] [AC-n]` box in the PR
+          body whose criterion every tagged browser test passed. Boxes are only
+          ever ticked, never unticked. The caller must grant `pull-requests: write`.
+        required: false
+        default: false
+        type: boolean
       required:
         description: >-
           When false the job reports its verdict but does not fail the build.
@@ -467,3 +475,51 @@ jobs:
           fi
           echo "::error title=UI acceptance ${status}::See the job summary for the per-criterion table."
           exit 1
+
+  # Carries the lane's per-criterion verdict back to the PR checklist, so a
+  # finished PR shows its proven criteria ticked instead of leaving "is this
+  # done?" to a person reading tests (ui_acceptance_tick.js says why). A
+  # separate job so only it holds `pull-requests: write`.
+  tick-criteria:
+    name: Tick proven criteria
+    needs: ui-acceptance
+    if: >-
+      always() && inputs.tick-criteria &&
+      github.event_name == 'pull_request' &&
+      needs.ui-acceptance.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Vendor the Workflows helper layer
+        uses: actions/checkout@v7
+        with:
+          token: ${{ github.token }}
+          persist-credentials: false
+          repository: iamkayleb/Workflows
+          ref: ${{ inputs.workflows-ref }}
+          sparse-checkout: |
+            .github/scripts
+          sparse-checkout-cone-mode: false
+          path: .workflows-lib
+          fetch-depth: 1
+
+      - name: Download acceptance evidence
+        id: evidence
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ui-evidence
+
+      - name: Tick criteria proven by passing tests
+        if: steps.evidence.outcome == 'success'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const fs = require('fs');
+            const evidence = JSON.parse(fs.readFileSync('ui-evidence/ui-acceptance.json', 'utf8'));
+            const { run } = require('./.workflows-lib/.github/scripts/ui_acceptance_tick.js');
+            await run({ github, context, core, evidence });
