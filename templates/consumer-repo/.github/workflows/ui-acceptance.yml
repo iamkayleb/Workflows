@@ -31,7 +31,13 @@ concurrency:
 jobs:
   ui:
     uses: iamkayleb/Workflows/.github/workflows/reusable-14-ci-ui.yml@main
+    # pull-requests: write lets the lane tick the [AC-n] boxes its passing
+    # browser tests proved (tick-criteria below); nothing else uses it.
+    permissions:
+      contents: read
+      pull-requests: write
     with:
+      tick-criteria: true
       # ---- project settings ----------------------------------------------
       package-manager: pnpm
       node-version: '20'
