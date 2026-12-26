@@ -3333,7 +3333,11 @@ jobs:
                   return { pr: refreshedPr || guardedPr, failure: 'Head changed during the review window.' };
                 }
                 const refreshedMergeableState = String(refreshedPr.mergeable_state || '').toLowerCase();
-                if (refreshedPr.draft || refreshedMergeableState !== 'clean') {
+                // `unstable` is accepted: GitHub reports it while ANY check is pending, and this
+                // job's own check is pending on a label wakeup, so requiring `clean` refused every
+                // such merge (iamkayleb/splitwise#69, #70). checkStateFailure, which skips only
+                // this run's own checks, re-reads every other check after this and still blocks.
+                if (refreshedPr.draft || !['clean', 'unstable'].includes(refreshedMergeableState)) {
                   return {
                     pr: refreshedPr,
                     failure: `Post-window mergeable state ${refreshedMergeableState || '(unknown)'} is not clean.`,
@@ -3391,7 +3395,11 @@ jobs:
                   return `Final base branch ${finalBase || '(unknown)'} does not match ${finalDefaultBranch}.`;
                 }
                 const finalMergeableState = String(finalPr.mergeable_state || '').toLowerCase();
-                if (finalPr.draft || finalMergeableState !== 'clean') {
+                // `unstable` is accepted: GitHub reports it while ANY check is pending, and this
+                // job's own check is pending on a label wakeup, so requiring `clean` refused every
+                // such merge (iamkayleb/splitwise#69, #70). checkStateFailure, which skips only
+                // this run's own checks, re-reads every other check after this and still blocks.
+                if (finalPr.draft || !['clean', 'unstable'].includes(finalMergeableState)) {
                   return `Final mergeable state ${finalMergeableState || '(unknown)'} is not clean.`;
                 }
                 const finalLabels = (finalPr.labels || []).map(
@@ -3465,7 +3473,11 @@ jobs:
                 const mergeBoundaryMergeableState = String(
                   mergeBoundaryPr.mergeable_state || ''
                 ).toLowerCase();
-                if (mergeBoundaryPr.draft || mergeBoundaryMergeableState !== 'clean') {
+                // `unstable` is accepted: GitHub reports it while ANY check is pending, and this
+                // job's own check is pending on a label wakeup, so requiring `clean` refused every
+                // such merge (iamkayleb/splitwise#69, #70). checkStateFailure, which skips only
+                // this run's own checks, re-reads every other check after this and still blocks.
+                if (mergeBoundaryPr.draft || !['clean', 'unstable'].includes(mergeBoundaryMergeableState)) {
                   return `Merge-boundary state ${mergeBoundaryMergeableState || '(unknown)'} is not clean.`;
                 }
                 const mergeBoundaryLabels = (mergeBoundaryPr.labels || []).map(
@@ -3583,7 +3595,7 @@ jobs:
                     note = `Base branch ${baseRef} does not match ${defaultBranch}.`;
                   } else if (pr.draft) {
                     note = 'Draft pull requests are not eligible for auto-merge.';
-                  } else if (mergeableState !== 'clean') {
+                  } else if (!['clean', 'unstable'].includes(mergeableState)) {
                     note = `Mergeable state ${mergeableState || '(unknown)'} is not clean.`;
                   } else {
                     const headSha = (pr.head && pr.head.sha) || '';
