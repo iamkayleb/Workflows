@@ -1812,3 +1812,42 @@ test('without a run id nothing is skipped', async () => {
   assert.match(await checkStateContext([gate, ownRun('in_progress')], '')
     .checkStateFailure('head'), /Merge automerge-labelled agent PRs pending/);
 });
+
+// GitHub reports `unstable` while any check is pending, and on a label wakeup
+// the guard's own check is pending. Requiring `clean` refused every such merge
+// (iamkayleb/splitwise#69, #70); checkStateFailure re-reads the other checks.
+function withMergeableState(c, state) {
+  const load = c.loadPullRequest;
+  c.loadPullRequest = async (number) => ({ ...(await load(number)), mergeable_state: state });
+}
+
+for (const state of ['clean', 'unstable']) {
+  test(`final merge guard accepts mergeable state ${state}`, async () => {
+    const { c } = finalGuardHarness();
+    withMergeableState(c, state);
+    assert.equal(await c.finalMergeGuardFailure(42, 'current-head'), '');
+  });
+}
+
+for (const state of ['dirty', 'blocked', 'behind']) {
+  test(`final merge guard still refuses mergeable state ${state}`, async () => {
+    const { c } = finalGuardHarness();
+    withMergeableState(c, state);
+    assert.match(await c.finalMergeGuardFailure(42, 'current-head'), new RegExp(`state ${state} is not clean`));
+  });
+}
+
+test('the scan merges an unstable PR whose other checks are green', async () => {
+  const { c, actions } = mergeScanHarness();
+  withMergeableState(c, 'unstable');
+  await c.runScan();
+  assert.deepEqual(actions.filter(([kind]) => kind === 'output'), [['output', 'merged', '[42]']]);
+});
+
+test('the scan still skips a dirty PR', async () => {
+  const { c, actions } = mergeScanHarness();
+  withMergeableState(c, 'dirty');
+  await c.runScan();
+  assert.deepEqual(actions.filter(([kind]) => kind === 'output'), [['output', 'merged', '[]']]);
+  assert.equal(actions.some(([kind]) => kind === 'merge'), false);
+});
