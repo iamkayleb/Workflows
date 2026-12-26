@@ -1150,7 +1150,11 @@ def test_apply_issues_queries_exact_marker_instead_of_capped_inventory(monkeypat
     [
         ("- not-a-mapping\n", "top-level mapping"),
         ("repos: []\n", "'repos' must be a mapping"),
-        ("repos:\n  stranske/Workflows: []\n", "entry for 'stranske/Workflows'"),
+        # The script's own default repo, so a fork that repoints it is still tested.
+        (
+            f"repos:\n  {fix_agent.DEFAULT_REPO}: []\n",
+            f"entry for '{fix_agent.DEFAULT_REPO}'",
+        ),
     ],
 )
 def test_default_docs_from_config_rejects_invalid_mapping_shapes(

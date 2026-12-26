@@ -2574,17 +2574,34 @@ jobs:
       - name: Mint GitHub App token
         id: app_token
         if: ${{ env.WORKFLOWS_APP_ID != '' && env.WORKFLOWS_APP_PRIVATE_KEY != '' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
         with:
           app-id: ${{ env.WORKFLOWS_APP_ID }}
           private-key: ${{ env.WORKFLOWS_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
 
+      # The retry helper (and what it requires) is the only checkout here. On
+      # pull_request_target the default ref is the base branch, so no PR code runs.
+      - name: Checkout GitHub API retry helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/github-api-with-retry.js
+            .github/scripts/error_classifier.js
+            .github/scripts/token_load_balancer.js
+            .github/scripts/github-rate-limited-wrapper.js
+          sparse-checkout-cone-mode: false
       - name: Add verify:compare label
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           github-token: ${{ steps.app_token.outputs.token || secrets.SERVICE_BOT_PAT || secrets.GITHUB_TOKEN }}
           script: |
+            // Checked out by the previous step, so a missing helper fails this step
+            // loudly instead of quietly running without retries.
+            const { createTokenAwareRetry } = require('./.github/scripts/github-api-with-retry.js');
+            const { withRetry, paginateWithRetry } = await createTokenAwareRetry({ github, core });
+
             const pr = context.payload.pull_request;
             const labels = (pr.labels || []).map((l) => l.name);
             if (!labels.some((n) => n.startsWith('agent:'))) {
@@ -2598,7 +2615,7 @@ jobs:
             // issue, which consumes an agent round. That loop is the single
             // largest source of wasted credit in this evaluation. Do not start it.
             const BOOKKEEPING = [/^\.agents\//, /^agents\//, /^langsmith-fleet-[\w-]*\.json$/];
-            const names = (await github.paginate(github.rest.pulls.listFiles, {
+            const names = (await paginateWithRetry(github.rest.pulls.listFiles, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               pull_number: pr.number,
@@ -2614,12 +2631,12 @@ jobs:
               core.info('verify:compare already requested.');
               return;
             }
-            await github.rest.issues.addLabels({
+            await withRetry((client) => client.rest.issues.addLabels({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: pr.number,
               labels: ['verify:compare'],
-            });
+            }));
             core.notice(`Requested verify:compare on merged PR #${pr.number}.`);
 
   # NOTE: nothing may be defined after `guarded-merge`.
