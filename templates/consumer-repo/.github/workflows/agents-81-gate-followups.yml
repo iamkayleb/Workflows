@@ -2994,13 +2994,28 @@ jobs:
 
             async function reportTaskRefusal(prNumber, headSha, reason) {
               core.warning(`PR #${prNumber}: ${reason}`);
+              await publishGuardReceipt(prNumber, `Task precheck refused: ${reason}`, headSha, 'task refusal');
+            }
+
+            // Every other skip of a labelled PR, on the same single receipt comment. Before this,
+            // a skip was written only to the run summary, so a PR labelled `automerge` that did
+            // not merge said nothing about why (iamkayleb/splitwise#69, #70).
+            async function reportSkip(prNumber, headSha, reason) {
+              core.warning(`PR #${prNumber}: auto-merge skipped: ${reason}`);
+              await publishGuardReceipt(prNumber, `Auto-merge skipped: ${reason}`, headSha, 'skip receipt');
+            }
+
+            // publishGuardReceipt.written holds the PRs whose receipt was written during the
+            // current scan of that PR, so a generic skip receipt never overwrites a specific one.
+            async function publishGuardReceipt(prNumber, text, headSha, kind) {
+              (publishGuardReceipt.written = publishGuardReceipt.written || new Set()).add(Number(prNumber));
               try {
                 // Use the same ownership logic as reportMergeFailure to ensure single-receipt
                 // behavior across supported writer changes. Fall back to login-based matching
                 // for comments without user.id (e.g., from older runs or tests) and when
                 // authenticatedLogin is available.
                 const marker = '<!-- agents-guarded-merge-result:v1 -->';
-                const body = `${marker}\nHead: ${headSha}\nTask precheck refused: ${reason}`;
+                const body = `${marker}\nHead: ${headSha}\n${text}`;
                 const workflowToken = guardedMergeCredentialSource() === 'github.token';
                 let actorLogin = '';
                 let actorId = null;
@@ -3042,7 +3057,7 @@ jobs:
                   await withRetry((client) => client.rest.issues.createComment({ owner, repo, issue_number: prNumber, body }));
                 }
               } catch (error) {
-                core.warning(`Unable to publish task refusal for #${prNumber}: ${error.message || error}`);
+                core.warning(`Unable to publish ${kind} for #${prNumber}: ${error.message || error}`);
               }
             }
 
@@ -3578,8 +3593,15 @@ jobs:
               const prNumber = Number(issue.number);
               let note = '';
               let status = 'skipped';
+              let receiptPublished = false;
+              let receiptHead = '';
+              const receiptsWritten = typeof publishGuardReceipt === 'function'
+                ? (publishGuardReceipt.written = publishGuardReceipt.written || new Set())
+                : new Set();
+              receiptsWritten.delete(prNumber);
               try {
                 let pr = await loadPullRequest(prNumber);
+                receiptHead = String(pr?.head?.sha || '');
                 if (!pr) {
                   note = 'Unable to load pull request data.';
                 } else {
@@ -3638,6 +3660,7 @@ jobs:
                         } else if (taskFailure) {
                           note = taskFailure;
                           await reportTaskRefusal(prNumber, headSha, taskFailure);
+                          receiptPublished = true;
                         } else {
                           let mergeAttempted = false;
                           try {
@@ -3767,6 +3790,7 @@ jobs:
                               note = `Merge failed: HTTP ${response?.status || 'unknown'} ${response?.data?.message || 'Merge API returned an unexpected response.'}`;
                               if (mergeAttempted && typeof reportMergeFailure === 'function') {
                                 await reportMergeFailure(prNumber, note);
+                                receiptPublished = true;
                               }
                             }
                           } catch (error) {
@@ -3777,6 +3801,7 @@ jobs:
                             note = httpStatus ? `Merge failed: HTTP ${httpStatus} ${detail}` : `Merge failed: ${detail}`;
                             if (mergeAttempted && typeof reportMergeFailure === 'function') {
                               await reportMergeFailure(prNumber, note);
+                              receiptPublished = true;
                             }
                           }
                         }
@@ -3787,6 +3812,10 @@ jobs:
               } catch (error) {
                 status = 'error';
                 note = `Unhandled error: ${error.message || error}`;
+              }
+              if (status !== 'merged' && note && !receiptPublished && !receiptsWritten.has(prNumber)
+                && typeof reportSkip === 'function') {
+                await reportSkip(prNumber, receiptHead || '(unknown)', note);
               }
               rows.push([`#${prNumber}`, status, note || '']);
             }

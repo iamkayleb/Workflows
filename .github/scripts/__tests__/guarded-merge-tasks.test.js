@@ -537,7 +537,9 @@ for (const phase of ['initial scan', 'final snapshot']) {
     c.reportTaskRefusal = async () => {};
     try {
       await assert.rejects(assertVisibleRefusal, { code: 'ERR_ASSERTION' });
-      assert.equal(comments.length, 0);
+      // The generic skip receipt may still explain the outcome, but the specific
+      // task-refusal receipt must be missing, or this break proves nothing.
+      assert.equal(comments.some((comment) => comment.body.includes('Task precheck refused')), false);
       const summaryRows = actions.find(([kind]) => kind === 'summary')[1];
       assert.deepEqual([...summaryRows[1]], phase === 'initial scan'
         ? ['#42', 'skipped', reason]
@@ -778,7 +780,8 @@ test('merge-boundary refusal visibility fails when the publisher is skipped and 
     () => assertVisibleBoundaryRefusal(broken.c, broken.actions, broken.comments),
     { code: 'ERR_ASSERTION' },
   );
-  assert.equal(broken.comments.length, 0);
+  // A generic skip receipt may remain; the specific refusal receipt must not.
+  assert.equal(broken.comments.some((comment) => comment.body.includes('Task precheck refused')), false);
   const summaryRows = broken.actions.find(([kind]) => kind === 'summary')[1];
   assert.deepEqual([...summaryRows[1]], ['#42', 'error', `Merge failed: ${reason}`]);
   assert.ok(broken.actions.some(([kind, message]) => kind === 'info'
@@ -1850,4 +1853,29 @@ test('the scan still skips a dirty PR', async () => {
   await c.runScan();
   assert.deepEqual(actions.filter(([kind]) => kind === 'output'), [['output', 'merged', '[]']]);
   assert.equal(actions.some(([kind]) => kind === 'merge'), false);
+});
+
+// A labelled PR that is skipped for any reason other than a task refusal or a
+// merge failure used to say nothing on the PR (iamkayleb/splitwise#69, #70).
+test('a skipped PR gets one receipt naming the reason, reused on the next skip', async () => {
+  const { c, comments } = mergeScanHarness();
+  withMergeableState(c, 'dirty');
+  await c.runScan();
+  await c.runScan();
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].body,
+    `${refusalMarker}\nHead: current-head\nAuto-merge skipped: Mergeable state dirty is not clean.`);
+});
+
+test('a merged PR gets no skip receipt', async () => {
+  const { c, comments } = mergeScanHarness();
+  await c.runScan();
+  assert.equal(comments.length, 0);
+});
+
+test('a task refusal keeps its specific receipt, not a skip receipt', async () => {
+  const { c, comments } = mergeScanHarness({ body: complete.body + '\n- [ ] Reviewer request' });
+  await c.runScan();
+  assert.equal(comments.length, 1);
+  assert.match(comments[0].body, /Task precheck refused:/);
 });
