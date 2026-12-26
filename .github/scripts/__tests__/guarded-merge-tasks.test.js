@@ -1757,3 +1757,58 @@ test('nested and same-line details blocks are tracked', () => {
   ].join('\n');
   assert.equal(context.countUnchecked(body), 1);
 });
+
+// A label wakeup (pull_request_target) puts this job's own check run on the PR
+// head. It is still running when checks are revalidated, so it must not count:
+// iamkayleb/splitwise#69 waited the full review window and then skipped itself
+// as "Merge automerge-labelled agent PRs pending".
+function checkStateContext(runs, runId) {
+  const ctx = {
+    owner: 'o',
+    repo: 'r',
+    okConclusions: ['success', 'neutral', 'skipped'],
+    process: { env: runId ? { GITHUB_RUN_ID: runId } : {} },
+    withRetry: async (fn) => fn(ctx.github),
+    paginateWithRetry: async () => runs,
+    github: {
+      rest: {
+        repos: { getCombinedStatusForRef: async () => ({ data: { state: 'pending', total_count: 0 } }) },
+        checks: { listForRef() {} },
+      },
+    },
+  };
+  vm.createContext(ctx);
+  const start = source.indexOf('            async function checkStateFailure(');
+  const end = source.indexOf('            async function reviewGuardFailure(', start);
+  assert.ok(start >= 0 && end > start, 'checkStateFailure must exist');
+  vm.runInContext(source.slice(start, end), ctx);
+  return ctx;
+}
+
+const ownRun = (status, conclusion = null) => ({
+  name: 'Merge automerge-labelled agent PRs',
+  status,
+  conclusion,
+  details_url: 'https://github.com/o/r/actions/runs/777/job/1',
+});
+const gate = { name: 'Gate', status: 'completed', conclusion: 'success',
+  details_url: 'https://github.com/o/r/actions/runs/555/job/2' };
+
+test('the guard ignores its own still-running check run', async () => {
+  const ctx = checkStateContext([gate, ownRun('in_progress')], '777');
+  assert.equal(await ctx.checkStateFailure('head'), '');
+});
+
+test('a check from another run still blocks, pending or failed', async () => {
+  const pending = { ...gate, status: 'in_progress', conclusion: null };
+  assert.match(await checkStateContext([pending, ownRun('in_progress')], '777')
+    .checkStateFailure('head'), /Gate pending/);
+  const failed = { ...gate, conclusion: 'failure' };
+  assert.match(await checkStateContext([failed], '777').checkStateFailure('head'),
+    /Gate concluded failure/);
+});
+
+test('without a run id nothing is skipped', async () => {
+  assert.match(await checkStateContext([gate, ownRun('in_progress')], '')
+    .checkStateFailure('head'), /Merge automerge-labelled agent PRs pending/);
+});
