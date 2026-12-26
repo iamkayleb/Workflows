@@ -6240,13 +6240,24 @@ async function autoReconcileTasks({ github: rawGithub, context, prNumber, baseSh
  *   2. the implementing agent's registry `independent_verifier` (one agent or a list): when several
  *      are usable one is picked AT RANDOM, so no proven agent is paired one-to-one with a less
  *      proven one;
- *   3. the historical Codex <-> Claude pairing (kept unconditional so existing behaviour holds);
+ *   3. the historical Codex <-> Claude pairing, when the partner is usable (a partner with no
+ *      credentials only turned every verification into a skipped, failed round);
  *   4. otherwise the proven agents (Codex, Claude) that are usable, picked at random, then the
  *      first other usable agent in registry order;
  *   5. otherwise the implementing agent itself, reported as `none-available` so the caller can warn.
- * An alternate whose credentials are absent is never chosen by rules 2 and 4: that would turn a
- * self-verification into a failed round.
+ * An alternate whose credentials are absent is never chosen: that would turn a self-verification
+ * into a failed round. Neither is an agent left out of `AGENT_SEATS` (a comma-separated list, the
+ * repository's ORCH_SEATS), which is how an owner pauses an agent whose quota has run out; unset,
+ * every agent with credentials has a seat.
  */
+function agentHasSeat(key, env) {
+  const seats = String((env || {}).AGENT_SEATS || '')
+    .split(',')
+    .map((seat) => seat.trim().toLowerCase())
+    .filter(Boolean);
+  return seats.length === 0 || seats.includes(key);
+}
+
 function agentHasCredentials(key, env) {
   const flags = env || {};
   if (key === 'claude') {
@@ -6275,7 +6286,7 @@ function resolveIndependentVerifier({
     if (!entry || entry.enabled === false || !entry.runner_workflow) return false;
     if (!entry.capabilities || entry.capabilities.pr_keepalive !== true) return false;
     if (!new RegExp(`^  run-${key}:`, 'm').test(workflowText)) return false;
-    return agentHasCredentials(key, env);
+    return agentHasCredentials(key, env) && agentHasSeat(key, env);
   };
   const choose = (keys) => keys[Math.min(keys.length - 1, Math.floor(random() * keys.length))];
   const declaredRaw = agents[implementing] && agents[implementing].independent_verifier;
@@ -6292,7 +6303,7 @@ function resolveIndependentVerifier({
     return { agent: choose(declared), source: declared.length > 1 ? 'registry-random' : 'registry' };
   }
   const historical = { codex: 'claude', claude: 'codex' }[implementing];
-  if (historical) {
+  if (historical && usable(historical)) {
     return { agent: historical, source: 'historical' };
   }
   const proven = ['codex', 'claude'].filter(usable);

@@ -317,6 +317,9 @@ jobs:
           HAS_CURSOR_AUTH: ${{ secrets.CURSOR_API_KEY != '' }}
           HAS_MUSE_AUTH: ${{ secrets.META_API_KEY != '' }}
           HAS_GEMINI_AUTH: ${{ secrets.GEMINI_OAUTH_CREDS != '' }}
+          # The agents with a seat, the same list the dispatcher uses: an agent left out
+          # (paused, e.g. its quota ran out) is never picked to verify another's work.
+          AGENT_SEATS: ${{ vars.ORCH_SEATS }}
           ROUTE_WEIGHTS_URL: ${{ vars.ROUTE_WEIGHTS_URL }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
