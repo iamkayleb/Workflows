@@ -1313,6 +1313,7 @@ jobs:
         env:
           PR: ${{ steps.pr.outputs.number }}
           AGENT: ${{ steps.agent_label.outputs.agent || inputs.agent }}
+          ISSUE_NUMBER: ${{ steps.ctx.outputs.issue }}
         with:
           script: |
             const {owner, repo} = context.repo;
@@ -1346,6 +1347,36 @@ jobs:
                 labels: [`agent:${agent}`],
               }),
             );
+            // Carry the issue's `automerge` opt-in to its PR, so the guarded merger in
+            // agents-81 can merge the PR once it is finished and checked. Only this label is
+            // carried: whoever labels the issue decides, per issue, and removing it from the
+            // issue before intake (or from the PR at any time) opts out.
+            const issueNumber = Number(process.env.ISSUE_NUMBER || 0);
+            if (issueNumber) {
+              try {
+                const { data: issueLabels } = await withRetry(() =>
+                  loadBalancedClient.rest.issues.listLabelsOnIssue({
+                    owner,
+                    repo,
+                    issue_number: issueNumber,
+                    per_page: 100,
+                  }),
+                );
+                if ((issueLabels || []).some((l) => String(l.name || '').toLowerCase() === 'automerge')) {
+                  await withRetry(() =>
+                    loadBalancedClient.rest.issues.addLabels({
+                      owner,
+                      repo,
+                      issue_number: prNumber,
+                      labels: ['automerge'],
+                    }),
+                  );
+                  core.info(`Carried automerge from issue #${issueNumber} to PR #${prNumber}.`);
+                }
+              } catch (error) {
+                core.warning(`Could not carry automerge to PR #${prNumber}: ${error.message || error}`);
+              }
+            }
 
       - name: Populate PR body context section
         if: ${{ steps.ctx.outputs.has_issue == 'true' && steps.mode.outputs.mode != 'invite' && steps.pr.outputs.number != '' }}
