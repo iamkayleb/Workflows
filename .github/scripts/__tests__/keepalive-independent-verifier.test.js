@@ -142,3 +142,42 @@ test('a flow-list string, as the loader would hand it, is split', () => {
   assert.equal(resolveIndependentVerifier({ ...base, random: () => 0 }).source, 'registry-random');
   assert.equal(resolveIndependentVerifier({ ...base, random: () => 0.99 }).agent, 'codex');
 });
+
+// A repository with Claude and Gemini only (no Codex), as iamkayleb/splitwise runs:
+// the historical Claude -> Codex pairing chose an agent with no credentials, so the
+// verification was skipped, counted as failed, and no finished PR got automerge (#81).
+test('Claude and Gemini verify each other, and a paused Gemini leaves Claude on its own', () => {
+  const path = require('node:path');
+  const { loadAgentRegistry } = require('../agent_registry');
+  const { resolveIndependentVerifier } = require('../keepalive_loop');
+  const workflowText = require('node:fs').readFileSync(
+    path.join(__dirname, '../../../templates/consumer-repo/.github/workflows/agents-81-gate-followups.yml'),
+    'utf8',
+  );
+  for (const file of ['.github/agents/registry.yml', 'templates/consumer-repo/.github/agents/registry.yml']) {
+    const registry = loadAgentRegistry({ registryPath: path.join(__dirname, '../../..', file) });
+    const resolve = (agentType, env) => resolveIndependentVerifier({ agentType, registry, workflowText, env });
+    const both = { HAS_CLAUDE_OAUTH: 'true', HAS_GEMINI_AUTH: 'true' };
+
+    assert.equal(resolve('claude', both).agent, 'gemini', `${file}: Gemini checks Claude`);
+    assert.equal(resolve('gemini', both).agent, 'claude', `${file}: Claude checks Gemini`);
+
+    const paused = resolve('claude', { ...both, AGENT_SEATS: 'claude' });
+    assert.deepEqual([paused.agent, paused.source], ['claude', 'none-available'], `${file}: paused Gemini`);
+
+    const seated = resolve('claude', { ...both, AGENT_SEATS: ' Claude , gemini ' });
+    assert.equal(seated.agent, 'gemini', `${file}: seats are trimmed and case-blind`);
+
+    const noCodex = resolve('claude', { HAS_CLAUDE_OAUTH: 'true' });
+    assert.notEqual(noCodex.agent, 'codex', `${file}: Codex without credentials is never chosen`);
+  }
+});
+
+test('the historical pairing still applies when the partner is usable', () => {
+  const { resolveIndependentVerifier } = require('../keepalive_loop');
+  const registry = { agents: { codex: REGISTRY.agents.codex, claude: REGISTRY.agents.claude } };
+  const result = resolveIndependentVerifier({ agentType: 'claude', registry, env: ALL_AUTH, workflowText: WORKFLOW });
+  assert.deepEqual([result.agent, result.source], ['codex', 'historical']);
+  const missing = resolveIndependentVerifier({ agentType: 'claude', registry, env: { HAS_CLAUDE_AUTH: 'true' }, workflowText: WORKFLOW });
+  assert.deepEqual([missing.agent, missing.source], ['claude', 'none-available']);
+});

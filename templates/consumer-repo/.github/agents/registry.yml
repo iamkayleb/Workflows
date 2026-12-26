@@ -200,6 +200,12 @@ agents:
       assign_user: stranske-automation-bot
       command_phrase: ''
       enabled: true
+    # Keepalive verification never runs on the implementing agent (Workflows#4041). Whichever
+    # of these is usable (credentials present, seat in AGENT_SEATS) is chosen; with neither,
+    # Claude verifies its own work and the run is flagged none-available.
+    independent_verifier:
+      - codex
+      - gemini
     capabilities:
       pr_keepalive: true
       pr_autofix: true
@@ -290,6 +296,10 @@ agents:
       assign_user: stranske-automation-bot
       command_phrase: ''
       enabled: false   # issue-intake/invite flow deferred; PR keepalive only this phase
+    # Keepalive verification never runs on the implementing agent (Workflows#4041).
+    independent_verifier:
+      - claude
+      - codex
     capabilities:
       pr_keepalive: true
       pr_autofix: false         # autofix-loop wiring deferred
