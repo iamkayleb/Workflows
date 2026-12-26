@@ -1747,16 +1747,31 @@ test('an unticked box outside the mirror still blocks', () => {
   assert.equal(context.countUnchecked(`${bridgeBody('x')}- [ ] added after the mirror`), 1);
 });
 
-test('nested and same-line details blocks are tracked', () => {
+test('a details block nested inside the issue mirror stays skipped', () => {
   const body = [
-    '<details><summary>a</summary>',
+    '<details>',
+    '<summary>Full Issue Text</summary>',
     '<details>',
     '- [ ] inner',
     '</details>',
-    '- [ ] still inside the outer block',
+    '- [ ] still inside the mirror',
     '</details>',
-    '<details><summary>one line</summary>- [ ] same line</details>',
+    '<details><summary>Full Issue Text</summary>- [ ] same line</details>',
     '- [ ] outside',
+  ].join('\n');
+  assert.equal(context.countUnchecked(body), 1);
+});
+
+// Only the bridge's mirror is skipped: a reviewer may put follow-up work in a
+// collapsed block, and that work must still block the merge.
+test('an unticked box in any other collapsed block still blocks', () => {
+  const body = [
+    bridgeBody('x'),
+    '<details>',
+    '<summary>Reviewer follow-up</summary>',
+    '',
+    '- [ ] Exercise the retry path',
+    '</details>',
   ].join('\n');
   assert.equal(context.countUnchecked(body), 1);
 });
