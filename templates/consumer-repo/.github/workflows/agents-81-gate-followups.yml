@@ -2889,11 +2889,20 @@ jobs:
             // Count unchecked GitHub task checkboxes ("- [ ]") in real (non-quoted) lines.
             // Quoted lines ("> - [ ]", e.g. the belt PR's mirrored issue body) are ignored
             // so they do not block a merge; the PR's actionable tasks carry progress.
+            // Lines inside a collapsed <details> block are ignored for the same reason:
+            // the issue bridge mirrors the source issue there ("Full Issue Text"), and
+            // nothing ever ticks that copy, so it latched every finished bridge PR.
             function countUnchecked(text) {
               if (!text) return 0;
               let count = 0;
+              let detailsDepth = 0;
               for (const rawLine of String(text).split('\n')) {
                 const line = rawLine.replace(/\r$/, '');
+                const opens = (line.match(/<details[\s>]/gi) || []).length;
+                const closes = (line.match(/<\/details>/gi) || []).length;
+                const collapsed = detailsDepth > 0 || opens > 0;
+                detailsDepth = Math.max(0, detailsDepth + opens - closes);
+                if (collapsed) continue; // skip collapsed (mirrored) content
                 if (/^\s*>/.test(line)) continue; // skip blockquoted (mirrored) content
                 if (/^\s*(?:[-*+]|\d+[.)])\s+\[\s\]/.test(line)) count += 1;
               }
