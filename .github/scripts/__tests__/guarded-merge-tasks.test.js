@@ -1708,3 +1708,52 @@ for (const writer of ['SERVICE_BOT_PAT', 'github.token']) {
     });
   }
 }
+
+// The issue bridge mirrors the source issue in a collapsed <details> block
+// ("Full Issue Text"). Nothing ticks that copy, so counting it latched every
+// finished bridge PR (iamkayleb/splitwise #59, #60: summary complete, mirror not).
+const bridgeBody = (summaryBox) => [
+  '<!-- meta:issue:52 -->',
+  '<!-- auto-status-summary:start -->',
+  '#### Tasks',
+  `- [${summaryBox}] Add a note field`,
+  '<!-- auto-status-summary:end -->',
+  '',
+  '<details>',
+  '',
+  '<summary>Full Issue Text</summary>',
+  '',
+  '## Tasks',
+  '- [ ] Add a note field',
+  '## Acceptance Criteria',
+  '- [ ] [AC-1] the note shows',
+  '</details>',
+  '',
+].join('\n');
+
+test('boxes in the collapsed issue mirror do not count', () => {
+  assert.equal(context.countUnchecked(bridgeBody('x')), 0);
+  assert.equal(
+    context.uncheckedTaskFailure({ body: bridgeBody('x') }, { ...snapshot, issueNumber: 52 }),
+    '',
+  );
+});
+
+test('an unticked box outside the mirror still blocks', () => {
+  assert.equal(context.countUnchecked(bridgeBody(' ')), 1);
+  assert.equal(context.countUnchecked(`${bridgeBody('x')}- [ ] added after the mirror`), 1);
+});
+
+test('nested and same-line details blocks are tracked', () => {
+  const body = [
+    '<details><summary>a</summary>',
+    '<details>',
+    '- [ ] inner',
+    '</details>',
+    '- [ ] still inside the outer block',
+    '</details>',
+    '<details><summary>one line</summary>- [ ] same line</details>',
+    '- [ ] outside',
+  ].join('\n');
+  assert.equal(context.countUnchecked(body), 1);
+});
