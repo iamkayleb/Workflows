@@ -2889,20 +2889,32 @@ jobs:
             // Count unchecked GitHub task checkboxes ("- [ ]") in real (non-quoted) lines.
             // Quoted lines ("> - [ ]", e.g. the belt PR's mirrored issue body) are ignored
             // so they do not block a merge; the PR's actionable tasks carry progress.
-            // Lines inside a collapsed <details> block are ignored for the same reason:
-            // the issue bridge mirrors the source issue there ("Full Issue Text"), and
-            // nothing ever ticks that copy, so it latched every finished bridge PR.
+            // The issue bridge also mirrors the source issue into a collapsed block titled
+            // "Full Issue Text". Nothing ever ticks that copy, so it latched every finished
+            // bridge PR; it is skipped. Any other collapsed block, such as a reviewer's
+            // follow-up, still counts.
             function countUnchecked(text) {
               if (!text) return 0;
+              const issueCopySummary = /<summary>\s*Full Issue Text\s*<\/summary>/i;
+              const lines = String(text).split('\n').map((rawLine) => rawLine.replace(/\r$/, ''));
               let count = 0;
-              let detailsDepth = 0;
-              for (const rawLine of String(text).split('\n')) {
-                const line = rawLine.replace(/\r$/, '');
+              let skipDepth = 0;
+              for (let index = 0; index < lines.length; index += 1) {
+                const line = lines[index];
                 const opens = (line.match(/<details[\s>]/gi) || []).length;
                 const closes = (line.match(/<\/details>/gi) || []).length;
-                const collapsed = detailsDepth > 0 || opens > 0;
-                detailsDepth = Math.max(0, detailsDepth + opens - closes);
-                if (collapsed) continue; // skip collapsed (mirrored) content
+                if (skipDepth > 0) {
+                  skipDepth = Math.max(0, skipDepth + opens - closes);
+                  continue; // inside the mirrored issue copy
+                }
+                if (opens > 0) {
+                  let next = index + 1;
+                  while (next < lines.length && !lines[next].trim()) next += 1;
+                  if (issueCopySummary.test(line) || issueCopySummary.test(lines[next] || '')) {
+                    skipDepth = Math.max(0, opens - closes);
+                    continue;
+                  }
+                }
                 if (/^\s*>/.test(line)) continue; // skip blockquoted (mirrored) content
                 if (/^\s*(?:[-*+]|\d+[.)])\s+\[\s\]/.test(line)) count += 1;
               }
