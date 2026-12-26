@@ -3272,7 +3272,17 @@ jobs:
                 if (Number(combined?.total_count || 0) === 0 && checkRuns.length === 0) {
                   return 'No commit statuses or check runs found.';
                 }
+                // This job's own check run, and its siblings in the same workflow run, are on
+                // the PR head when the wakeup is the label (pull_request_target). They are
+                // never finished while this code runs, so counting them made a label wakeup
+                // refuse itself as "pending" after the full review window. The Gate wakeup
+                // (workflow_run) never saw them: its check runs attach to the default branch.
+                const ownRunId = String(
+                  (typeof process !== 'undefined' && process.env && process.env.GITHUB_RUN_ID) || ''
+                );
+                const ownRunMarker = ownRunId ? `/actions/runs/${ownRunId}/` : '';
                 for (const run of checkRuns) {
+                  if (ownRunMarker && String(run.details_url || '').includes(ownRunMarker)) continue;
                   const conclusion = (run.conclusion || '').toLowerCase();
                   const statusName = run.name || run.id || 'unknown check';
                   if (!conclusion && run.status !== 'completed') {
