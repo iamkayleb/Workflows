@@ -674,6 +674,11 @@ Keep this table handy when you are triaging automation: it confirms which workfl
   a pinned dependency repository next to the host workspace and runs caller-provided
   install and smoke commands. Consumer repos opt in through synced
   `cross-repo-smoke.yml` plus `CROSS_REPO_SMOKE_*` repository variables.
+- **Reusable UI Acceptance** – `reusable-14-ci-ui.yml` runs a project's
+  Playwright specs against its running application and emits `ui-acceptance.json`
+  with one outcome per `[AC-n]`-tagged criterion for the verifier to read. A run
+  that checked nothing reports `not_run`, never a pass. Consumer repos opt in
+  through the synced `ui-acceptance.yml` caller.
 - **Reusable Agents** – `reusable-16-agents.yml` powers orchestrated dispatch.
 - **Reusable Autofix** – `reusable-18-autofix.yml` centralizes fixers for Gate summary job.
 - **Reusable Model Profile Trial** – `reusable-model-profile-trial.yml` runs one

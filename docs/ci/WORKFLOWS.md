@@ -138,6 +138,7 @@ the Gate template is create-only, so normal sync does not overwrite custom Gates
 * [`Reusable CI (Node)`](../../.github/workflows/reusable-11-ci-node.yml) (`reusable-11-ci-node.yml`) runs lint/format/typecheck/test legs for Node projects with optional multi-version matrices.
 * [`Reusable CI (Docker)`](../../.github/workflows/reusable-12-ci-docker.yml) executes the container smoke test whenever Docker-related files change.
 * [`Reusable Cross-Repo Smoke`](../../.github/workflows/reusable-13-cross-repo-smoke.yml) (`reusable-13-cross-repo-smoke.yml`) checks out a pinned dependency repository alongside the host repo and runs a caller-provided smoke command (used by opt-in consumer `cross-repo-smoke.yml` callers).
+* [`Reusable UI Acceptance`](../../.github/workflows/reusable-14-ci-ui.yml) (`reusable-14-ci-ui.yml`) runs a project's Playwright specs against its running application and writes `ui-acceptance.json`, reporting each `[AC-n]`-tagged criterion's outcome so the verifier can read UI acceptance mechanically. It reports `not_run`, never a pass, when no spec matches or the app never becomes reachable (used by opt-in consumer `ui-acceptance.yml` callers).
 
 The gate uses the shared `.github/scripts/detect-changes.js` helper to decide when documentation-only changes can skip heavy jobs and when Docker smoke tests must run.
 
