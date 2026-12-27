@@ -10,6 +10,9 @@ const LOG_PREFIX = '[keepalive_state]';
 const TRUSTED_KEEPALIVE_STATE_AUTHORS = new Set([
   'stranske-keepalive[bot]',
   'agents-workflows-bot[bot]',
+  // This fork's own GitHub App (WORKFLOWS_APP). Keepalive signs its state with
+  // it, so it must be trusted on read or every round starts with no memory.
+  'workflows-phase-2[bot]',
   // Migration-only compatibility for summaries created before dedicated App
   // tokens became mandatory. New workflows do not write state with this bot.
   'github-actions[bot]',

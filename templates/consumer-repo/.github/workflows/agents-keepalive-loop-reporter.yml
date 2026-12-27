@@ -299,9 +299,12 @@ jobs:
           LOCK_PR_NUMBER: ${{ needs.resolve-target.outputs.lock_pr_number || '' }}
           CLASSIFIED_ORDINARY_TARGET: ${{ needs.resolve-target.outputs.ordinary_target || 'false' }}
           KEEPALIVE_SUMMARY_WRITER: >-
+            # The comment is authored by whichever App token was minted, so name that App.
             ${{
-              steps.reporter_keepalive_app_token.outputs.token != '' &&
-              'stranske-keepalive[bot]' ||
+              steps.reporter_keepalive_app_token.outputs.app-slug != '' &&
+              format('{0}[bot]', steps.reporter_keepalive_app_token.outputs.app-slug) ||
+              steps.reporter_workflows_app_token.outputs.app-slug != '' &&
+              format('{0}[bot]', steps.reporter_workflows_app_token.outputs.app-slug) ||
               'agents-workflows-bot[bot]'
             }}
         with:

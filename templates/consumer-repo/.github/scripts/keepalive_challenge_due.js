@@ -7,6 +7,9 @@ const KEEPALIVE_SUMMARY_MARKER = '<!-- keepalive-loop-summary -->';
 const TRUSTED_KEEPALIVE_STATE_AUTHORS = new Set([
   'agents-workflows-bot[bot]',
   'stranske-keepalive[bot]',
+  // This fork's own GitHub App (WORKFLOWS_APP). Keepalive signs its state with
+  // it, so it must be trusted on read or every round starts with no memory.
+  'workflows-phase-2[bot]',
 ]);
 
 function exactUtcTime(value) {
