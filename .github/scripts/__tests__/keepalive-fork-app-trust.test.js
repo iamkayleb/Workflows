@@ -64,6 +64,10 @@ test('the summary writer is named from the App token that was minted, not typed 
     const text = fs.readFileSync(path.join(root, file), 'utf8');
     const block = text.slice(text.indexOf('KEEPALIVE_SUMMARY_WRITER:'), text.indexOf('KEEPALIVE_SUMMARY_WRITER:') + 600);
     assert.ok(block.includes(`steps.${prefix}_workflows_app_token.outputs.app-slug`), `${file} names the WORKFLOWS_APP by its slug`);
+    // A `#` line inside the folded value becomes part of the login (it did once:
+    // the writer read "# The comment is authored by... workflows-phase-2[bot]").
+    const value = block.split('\n').slice(1).find((line) => line.trim());
+    assert.ok(value.trim().startsWith('${{'), `${file}: the writer value starts with the expression, not ${value.trim()}`);
     assert.ok(!block.includes("outputs.token != '' &&\n              'stranske-keepalive[bot]'"), `${file} no longer hardcodes the writer`);
   }
 });

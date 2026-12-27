@@ -1151,7 +1151,10 @@ def test_keepalive_recovery_uses_active_lane_and_forces_only_due_challenges():
     assert "Require trusted keepalive summary writer" in consumer_summary
     consumer_update_summary = consumer_summary[
         consumer_summary.index("- name: Update summary comment") : consumer_summary.index(
-            "- name: Measure runner productivity"
+            # The final-round wake step follows and must use github.token (the
+            # fingerprint gate honours sweep_recheck only from github-actions[bot]);
+            # the summary-writer rule applies to the summary step alone.
+            "- name: Wake keepalive for its final round"
         )
     ]
     assert "steps.summary_keepalive_app_token.outputs.token ||" in consumer_update_summary

@@ -4708,6 +4708,16 @@ async function updateKeepaliveLoopSummary({ github: rawGithub, context, core, in
       }
     }
 
+    // A verification round reads the code and changes nothing, so no event will
+    // wake the round that stops with tasks-complete and applies `automerge`; until
+    // the hourly sweep came, a verified PR sat idle (splitwise #93 waited until a
+    // person added agent:retry). Tell the workflow to wake that round now. Only a
+    // verify-acceptance round that just reached 'done' asks, so it fires once.
+    const finalRoundDue = reason === 'verify-acceptance' && verification.status === 'done';
+    if (core && typeof core.setOutput === 'function') {
+      core.setOutput('final_round_due', finalRoundDue ? 'true' : 'false');
+    }
+
     const newState = {
       trace: stateTrace || previousState?.trace || '',
       pr_number: prNumber,

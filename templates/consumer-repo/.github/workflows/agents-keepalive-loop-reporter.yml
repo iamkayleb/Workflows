@@ -298,8 +298,9 @@ jobs:
           CLASSIFIED_PR_NUMBER: ${{ needs.resolve-target.outputs.pr_number || '' }}
           LOCK_PR_NUMBER: ${{ needs.resolve-target.outputs.lock_pr_number || '' }}
           CLASSIFIED_ORDINARY_TARGET: ${{ needs.resolve-target.outputs.ordinary_target || 'false' }}
+          # The comment is authored by whichever App token was minted, so name that App.
+          # (A comment inside the folded value below would become part of the login.)
           KEEPALIVE_SUMMARY_WRITER: >-
-            # The comment is authored by whichever App token was minted, so name that App.
             ${{
               steps.reporter_keepalive_app_token.outputs.app-slug != '' &&
               format('{0}[bot]', steps.reporter_keepalive_app_token.outputs.app-slug) ||
