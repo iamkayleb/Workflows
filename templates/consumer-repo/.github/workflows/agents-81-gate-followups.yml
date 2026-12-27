@@ -1301,9 +1301,12 @@ jobs:
             ${{ secrets.KEEPALIVE_AUTHORITY_SIGNING_KEY || '' }}
           LLM_TICKED_TASKS: ${{ steps.reconcile.outputs.llm_ticked_tasks }}
           KEEPALIVE_SUMMARY_WRITER: >-
+            # The comment is authored by whichever App token was minted, so name that App.
             ${{
-              steps.summary_keepalive_app_token.outputs.token != '' &&
-              'stranske-keepalive[bot]' ||
+              steps.summary_keepalive_app_token.outputs.app-slug != '' &&
+              format('{0}[bot]', steps.summary_keepalive_app_token.outputs.app-slug) ||
+              steps.summary_workflows_app_token.outputs.app-slug != '' &&
+              format('{0}[bot]', steps.summary_workflows_app_token.outputs.app-slug) ||
               'agents-workflows-bot[bot]'
             }}
         with:

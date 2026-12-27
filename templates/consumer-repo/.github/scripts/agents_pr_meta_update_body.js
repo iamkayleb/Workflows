@@ -533,6 +533,9 @@ let CONNECTOR_BOT_LOGINS = [
   'github-actions[bot]',
   'stranske-keepalive[bot]',
   'agents-workflows-bot[bot]',
+  // This fork's own GitHub App (WORKFLOWS_APP). Keepalive signs its state with
+  // it, so it must be trusted on read or every round starts with no memory.
+  'workflows-phase-2[bot]',
 ];
 try {
   const { getAllAutomationLogins } =
