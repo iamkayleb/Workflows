@@ -1300,8 +1300,9 @@ jobs:
           AUTHORITY_CHALLENGE_SIGNING_KEY: >-
             ${{ secrets.KEEPALIVE_AUTHORITY_SIGNING_KEY || '' }}
           LLM_TICKED_TASKS: ${{ steps.reconcile.outputs.llm_ticked_tasks }}
+          # The comment is authored by whichever App token was minted, so name that App.
+          # (A comment inside the folded value below would become part of the login.)
           KEEPALIVE_SUMMARY_WRITER: >-
-            # The comment is authored by whichever App token was minted, so name that App.
             ${{
               steps.summary_keepalive_app_token.outputs.app-slug != '' &&
               format('{0}[bot]', steps.summary_keepalive_app_token.outputs.app-slug) ||
@@ -1435,6 +1436,36 @@ jobs:
             };
             await updateKeepaliveLoopSummary({ github, context, core, inputs });
 
+      # Wake the round that stops with tasks-complete and applies `automerge`
+      # right after verification passes, instead of waiting for the hourly sweep.
+      # Sent exactly as the sweep sends its ordinary recheck, with github.token:
+      # the fingerprint gate honours sweep_recheck only from github-actions[bot].
+      - name: Wake keepalive for its final round
+        if: steps.update-summary.outputs.final_round_due == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          FINAL_ROUND_PR: ${{ needs.evaluate.outputs.pr_number }}
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const prNumber = String(process.env.FINAL_ROUND_PR || '').trim();
+            if (!/^[1-9][0-9]*$/.test(prNumber)) {
+              core.info('No PR number; nothing to wake.');
+              return;
+            }
+            try {
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 'agents-81-gate-followups.yml',
+                ref: context.payload.repository?.default_branch || 'main',
+                inputs: { pr_number: prNumber, force_retry: 'false', sweep_recheck: 'true' },
+              });
+              core.info(`Verification passed on PR #${prNumber}; woke its final keepalive round.`);
+            } catch (error) {
+              // The hourly sweep remains the fallback; never fail the round for this.
+              core.warning(`Could not wake the final round for PR #${prNumber}: ${error.message}`);
+            }
       - name: Persist state fingerprint
         if: >-
           needs.evaluate.outputs.fingerprint_should_run == 'true' &&

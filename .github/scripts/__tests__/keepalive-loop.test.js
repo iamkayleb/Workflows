@@ -8244,3 +8244,44 @@ test('a pinned gate is bound to its own authored criterion, not a bare criterion
   assert.match(rendered, /^- \[x\] `python3 -m pytest tests\/test_a\.py` passes\.$/m);
   assert.match(rendered, /^- \[ \] `\/opt\/python3 -m pytest tests\/test_a\.py` passes\.$/m);
 });
+
+// A verification round changes no code, so nothing wakes the round that stops with
+// tasks-complete and applies `automerge`; the finish step must announce it is due.
+for (const [label, inputs, expected] of [
+  ['a passing verification round asks for the final round',
+    { action: 'run', reason: 'verify-acceptance', run_result: 'success' }, 'true'],
+  ['a verification round whose runner failed does not',
+    { action: 'run', reason: 'verify-acceptance', run_result: 'failure' }, 'false'],
+  ['the final round itself does not ask again',
+    { action: 'stop', reason: 'tasks-complete', run_result: 'skipped' }, 'false'],
+  ['an ordinary work round does not',
+    { action: 'run', reason: 'ready', run_result: 'success' }, 'false'],
+]) {
+  test(`final_round_due: ${label}`, async () => {
+    const pr = {
+      number: 4093, head: { ref: 'claude/issue-91', sha: 'verified-head' },
+      labels: [{ name: 'agent:claude' }],
+      body: '## Tasks\n- [x] Build it\n## Acceptance Criteria\n- [x] It works',
+    };
+    const outputs = {};
+    const core = { ...buildCore(), setOutput: (key, value) => { outputs[key] = value; } };
+    await updateKeepaliveLoopSummary({ github: buildGithubStub({ pr }), context: buildContext(pr.number), core, inputs: {
+      pr_number: pr.number, gate_conclusion: 'success', tasks_total: 2, tasks_unchecked: 0,
+      iteration: 1, max_iterations: 12, ...inputs,
+    } });
+    assert.equal(outputs.final_round_due, expected);
+  });
+}
+
+test('the gate-followups template wakes the final round only on final_round_due, as the sweep does', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'templates', 'consumer-repo',
+    '.github', 'workflows', 'agents-81-gate-followups.yml'), 'utf8');
+  const start = text.indexOf('- name: Wake keepalive for its final round');
+  assert.notEqual(start, -1, 'the wake step exists');
+  const step = text.slice(start, text.indexOf('- name: Persist state fingerprint', start));
+  assert.equal((text.match(/- name: Wake keepalive for its final round/g) || []).length, 1);
+  assert.ok(step.includes("if: steps.update-summary.outputs.final_round_due == 'true'"));
+  // sweep_recheck is honoured only from github-actions[bot], i.e. github.token.
+  assert.ok(step.includes('github-token: ${{ github.token }}'));
+  assert.ok(step.includes("sweep_recheck: 'true'") && step.includes("force_retry: 'false'"));
+});
