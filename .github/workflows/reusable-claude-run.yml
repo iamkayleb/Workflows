@@ -852,6 +852,8 @@ jobs:
           MODEL: ${{ steps.model_table.outputs.model }}
           MODEL_EFFORT: ${{ steps.model_table.outputs.reasoning_effort }}
           MODEL_FALLBACK: ${{ steps.model_table.outputs.fallback_model }}
+          # The GitHub App token when one was minted (else the built-in token).
+          AGENT_GITHUB_TOKEN: ${{ steps.run_base.outputs.checkout_token || github.token }}
         run: |
           set -euo pipefail
 
@@ -969,6 +971,15 @@ jobs:
           echo "requested-model=$requested_model" >> "$GITHUB_OUTPUT"
           # Transcripts written after this marker belong to this run (Detect reported model).
           touch "${RUNNER_TEMP:-/tmp}/claude-run-start.marker"
+          # Claude sometimes runs `git push` itself instead of leaving its commits for
+          # the push step below. A push made with the built-in Actions token puts every
+          # check on the new commit on hold ("action required") until a person approves
+          # it, so keepalive waits on a Gate that never runs (splitwise #107). Give the
+          # agent the same App token the push step uses, so its own push starts checks
+          # normally. It grants nothing new: that token already pushes for this job.
+          if [ -n "${AGENT_GITHUB_TOKEN:-}" ]; then
+            export GITHUB_TOKEN="$AGENT_GITHUB_TOKEN" GH_TOKEN="$AGENT_GITHUB_TOKEN"
+          fi
           claude -p "$prompt_content" \
             "${perm_flag[@]}" \
             ${MODEL:+--model "$MODEL"} \
